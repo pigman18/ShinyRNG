@@ -1,0 +1,1604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>宝可梦乱数面板</title>
+<style>
+  /* ── 设计系统 ────────────────────────────────────────────────────────
+     层次只靠明度差（bg < panel < raise < raise2），描边一律是半透明白，
+     不出现「深灰边框」这种脏线。字号只留 11 / 12 / 13 / 15 四档。      */
+  :root{
+    --bg:#090b0f; --panel:#12151b; --raise:#1b202a; --raise2:#232a36;
+    --field:#171b23; --btn:#222836;
+    --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
+    --fg:#e9edf4; --fg2:#b9c1cf; --muted:#7c8695; --dim:#58606e;
+    --accent:#33c98d; --accent-d:#1c7a54;
+    --amber:#f2aa3c; --blue:#5aa9ff; --red:#e2624f;
+    --same:rgba(242,170,60,.08);
+    --r1:6px; --r2:9px; --r3:11px;
+    /* 兼容老变量名，避免漏改 */
+    --card:var(--raise); --row:var(--raise); --border:var(--line);
+    --border2:var(--line2);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    background:var(--bg); color:var(--fg);
+    font:12px/1.6 "Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .muted{color:var(--muted);}
+  ::selection{background:rgba(51,201,141,.28);}
+
+  /* ── 顶栏：游戏文件 + 运行参数，一行到底 ─────────────── */
+  header.topbar{
+    flex:none; display:flex; align-items:center; gap:8px;
+    padding:9px 12px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(255,255,255,.022),transparent);
+  }
+  .flabel{color:var(--muted); font-size:11px; flex:none; letter-spacing:.4px;}
+  input[type=text]{
+    flex:1; min-width:110px; background:var(--field); color:var(--fg);
+    border:1px solid var(--line); border-radius:var(--r1); padding:5px 9px;
+    font:12px "Consolas","Microsoft YaHei UI",monospace;
+    transition:border-color .12s, background .12s;
+  }
+  input[type=text]:hover{border-color:var(--line2);}
+  input[type=text]:focus{
+    outline:none; border-color:rgba(51,201,141,.55);
+    background:#13171e; box-shadow:0 0 0 3px rgba(51,201,141,.10);
+  }
+  select{
+    background:var(--field); color:var(--fg); border:1px solid var(--line);
+    border-radius:var(--r1); padding:4px 6px; font:12px "Microsoft YaHei UI";
+    appearance:none; min-width:54px; text-align:center; cursor:pointer;
+    transition:border-color .12s, background .12s;
+    font-variant-numeric:tabular-nums;
+  }
+  select:hover{border-color:var(--line2); background:#1b202a;}
+  select:focus{outline:none; border-color:rgba(51,201,141,.55);}
+  .vsep{width:1px; height:16px; background:var(--line2); flex:none; margin:0 3px;}
+  .opt{display:flex; align-items:center; gap:5px; flex:none;
+       color:var(--dim); font-size:11px;}
+
+  button{
+    background:var(--btn); color:var(--fg2); border:1px solid var(--line);
+    border-radius:var(--r1); padding:5px 13px; font:12px "Microsoft YaHei UI";
+    cursor:pointer; transition:background .12s,border-color .12s,color .12s;
+  }
+  button:hover{background:#2a3242; border-color:var(--line2); color:var(--fg);}
+  button:active{background:#1d2330;}
+  button:focus-visible{outline:2px solid rgba(51,201,141,.45); outline-offset:1px;}
+  button.primary{
+    background:linear-gradient(180deg,#2fbe84,#25a271); border-color:#2fbe84;
+    color:#06140e; font-weight:600;
+  }
+  button.primary:hover{background:linear-gradient(180deg,#3ad195,#2bb07d);
+    border-color:#3ad195; color:#04100b;}
+  button.ghost{background:transparent; border-color:var(--line2); color:var(--muted);}
+  button.ghost:hover{background:rgba(255,255,255,.05); color:var(--fg);}
+  button:disabled{opacity:.38; cursor:default;}
+  button:disabled:hover{background:var(--btn); border-color:var(--line); color:var(--fg2);}
+  button.mini{padding:4px 11px; font-size:11px;}
+
+  /* ── 主体：左操作 / 右数据 ───────────────────────────── */
+  main{flex:1; min-height:0; display:flex; gap:10px; padding:10px 12px 12px;}
+
+  section.ops{
+    width:372px; flex:none; min-height:0;
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--r3);
+    padding:10px; display:flex; flex-direction:column;
+    box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.28);
+  }
+  /* 一行 4 个等宽，7 个页签落成 4 / 3，全部左对齐。
+     右边留 10px = 滚动条槽宽：.hunt 有 scrollbar-gutter，内容比盒子窄 10px，
+     三条（页签 / 步骤卡 / 运行记录）右边缘必须在同一条竖线上。 */
+  /* 当前游戏：右下角一行（最近截图下面）。
+     页签只有一套（定点/礼物/对话/野生/化石/碎岩/蛋），换游戏只换执行文件，
+     所以这一行放在底部当「上下文」，不占页签的位置。 */
+  .gamebar{flex:none; display:flex; align-items:center; gap:8px;
+           margin-top:7px; padding-top:7px; border-top:1px solid var(--line);}
+  .gamebar .glabel{font-size:11px; color:var(--dim); flex:none;}
+  .gamebar select{min-width:168px; height:24px; padding:0 6px; font-size:11px;}
+  .gamebar .gnote{font-size:11px; color:var(--dim); min-width:0;
+                  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  /* 游戏文件旁边那枚识别结果：读的是文件本身（GBA 头 / 3DS TitleID） */
+  .romtag{flex:none; max-width:210px; padding:2px 8px; font-size:11px;
+          color:var(--muted); border:1px solid var(--line2); border-radius:999px;
+          white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .romtag.warn{color:#e2b455; border-color:rgba(226,180,85,.45);}
+
+  nav.tabs{flex:none; display:flex; flex-wrap:wrap; justify-content:flex-start;
+           align-items:center; margin:0 10px 10px 0;
+           padding:3px; background:rgba(0,0,0,.28); border:1px solid var(--line);
+           border-radius:var(--r2);}
+  nav.tabs button{
+    flex:0 0 25%; min-width:0; height:27px; padding:0 4px;
+    position:relative;
+    display:flex; align-items:center; justify-content:center;
+    background:transparent; border:none; border-radius:var(--r1); color:var(--dim);
+    font-size:11px; text-align:center;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  nav.tabs button:hover{background:rgba(255,255,255,.05); color:var(--fg2);}
+  /* 未接入的场景：位置留着，灰掉，点不动 */
+  nav.tabs button.off{opacity:.3; cursor:not-allowed;}
+  nav.tabs button.off:hover{background:transparent; color:var(--dim);}
+  nav.tabs button.on{background:rgba(51,201,141,.10); color:#8ce9bf; font-weight:600;}
+  /* 选中态：底部 2px 指示条，比整块填色安静，也不和主按钮抢绿 */
+  nav.tabs button.on::after{
+    content:""; position:absolute; left:9px; right:9px; bottom:0; height:2px;
+    border-radius:2px 2px 0 0; background:var(--accent);
+  }
+
+  /* 步骤区吃掉剩余高度，进度 / 停止那条就自然钉在左栏最底部 */
+  .hunt{flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden;
+         padding-right:0; scrollbar-gutter:stable;}
+  /* 还有内容没露出来时，底边淡出 20px：卡片不会被硬生生切一刀，
+     也就不会让人以为界面坏了。JS 里按 scrollTop 实时开关。 */
+  .hunt.fade-b,
+  .pokes.fade-b{
+    -webkit-mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 20px),transparent 100%);
+    mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 20px),transparent 100%);
+  }
+
+  /* ── 竖向步骤条：三个步骤等分高度，操作按钮钉在各自卡片底部 ────── */
+  .stepper{min-height:0; overflow-y:auto; overflow-x:hidden;
+           display:flex; flex-direction:column; padding:2px 0 2px;}
+  /* 每个页签自己是「三步」的容器，撑满剩余高度，三步再等分 */
+  .pg{display:flex; flex-direction:column; gap:12px; flex:0 0 auto; min-height:0;}
+  .step{display:grid; grid-template-columns:24px minmax(0,1fr); column-gap:10px;
+        flex:0 0 auto;}
+  .step .mk{position:relative; display:flex; justify-content:flex-start; padding-top:10px;}
+  .step .mk i{width:22px; height:22px; border-radius:50%;
+              display:flex; align-items:center; justify-content:center;
+              font:600 11px/1 "Consolas",monospace; font-style:normal;
+              color:var(--muted); background:var(--raise2);
+              border:1px solid var(--line2);}
+  .step.live .mk i{color:#06140e; background:var(--accent); border-color:var(--accent);
+                   box-shadow:0 0 0 4px rgba(51,201,141,.12);}
+  .step:not(:last-child) .mk::after{
+    content:""; position:absolute; top:36px; bottom:-14px; left:10.5px; width:1px;
+    background:linear-gradient(180deg,var(--line2),var(--line));
+  }
+  .step .bd{
+    background:var(--raise); border:1px solid var(--line); border-radius:var(--r2);
+    padding:12px 13px 13px; display:flex; flex-direction:column; min-width:0;
+    box-shadow:0 1px 0 rgba(255,255,255,.025) inset;
+    transition:border-color .14s, background .14s;
+  }
+  .step:hover .bd{border-color:rgba(255,255,255,.10);}
+  .step h3{margin:0 0 7px; font-size:13px; font-weight:600; color:var(--fg);
+           letter-spacing:.2px;}
+  .step h3 em{font-style:normal; color:var(--dim); font-weight:400; font-size:11px;
+              margin-left:6px; letter-spacing:0;}
+  .step .hint{margin:0; font-size:11.5px; line-height:1.75; color:var(--muted);}
+  .step .actrow{margin-top:auto;}
+
+  /* 参数行 + 操作行：第 2/3 步统一成这个结构 */
+  .paramrow{display:flex; flex-wrap:wrap; align-items:center;
+            gap:8px 14px; margin:0 0 10px;}
+  .paramrow .field{display:flex; align-items:center; gap:7px; flex:none;}
+  .paramrow .lab{width:58px; flex:none; text-align:left;
+                 color:var(--muted); font-size:11px;}
+  .paramrow input{width:84px; flex:none; text-align:right; padding:4px 8px;
+                  font-family:"Consolas",monospace; font-size:11.5px;
+                  background:var(--field); border-color:var(--line);}
+  .paramrow input.adv{width:96px;}
+  .paramrow input::placeholder{color:#424a57; font-family:"Microsoft YaHei UI";
+                               font-size:11px;}
+
+  .actrow{display:flex; align-items:center; gap:10px; padding-top:10px;
+          border-top:1px solid var(--line);}
+  button.act{min-width:96px; padding:5px 14px; font-size:11.5px;}
+  .chk{display:flex; align-items:center; gap:6px; font-size:11px;
+       color:var(--muted); cursor:pointer; user-select:none; margin-left:auto;}
+  .chk input{accent-color:var(--accent); width:13px; height:13px; margin:0;
+             cursor:pointer;}
+  .chk.off{opacity:.4;}
+
+  /* 第 1 步：当前地图遇敌信息（只读） */
+  .zone{margin-top:10px; padding-top:9px; border-top:1px dashed var(--line2);}
+  .zonehead{display:flex; align-items:center; gap:7px; margin-bottom:7px;}
+  .zmap{font-size:11.5px; color:var(--fg2);}
+  .chips{display:flex; flex-wrap:wrap; gap:5px 6px;}
+  .chip{display:inline-flex; align-items:center; gap:4px; font-size:10.5px;
+        padding:2px 7px; border-radius:999px; background:rgba(255,255,255,.045);
+        border:1px solid var(--line); color:var(--fg2); white-space:nowrap;}
+  .chip b{color:#6ee3b0; font-weight:600; font-family:"Consolas",monospace;
+          font-size:10px; min-width:10px; text-align:center;}
+  .chip i{color:var(--dim); font-style:normal; font-family:"Consolas",monospace;}
+  .chip.rate{border-color:rgba(51,201,141,.35); color:#6ee3b0;
+             background:rgba(51,201,141,.10);}
+  .zhint{color:var(--dim); font-size:11px;}
+
+  /* ── 左栏底部：运行记录（常驻，填掉原来那一大片空白） ───────── */
+  /* 步骤区按内容铺，多余高度全给控制台：日志框长高比在卡片中间留白自然，
+     而且真跑起来的时候这块是要被输出填满的。 */
+  /* 运行记录文本区暂时收起（日志在右栏「日志」页签能看全，还带完整 run.log）。
+     想放回来：把下面的 display:none 换成 flex，再把 .ctrl 挪回 .logmini 里。 */
+  .logmini{flex:1 1 auto; min-height:132px;
+           display:none;                      /* ← 收起来了 */
+           flex-direction:column;
+           margin:12px 10px 0 0; background:rgba(0,0,0,.26);
+           border:1px solid var(--line); border-radius:var(--r2); overflow:hidden;}
+  .logmini .lmh{flex:none; display:flex; align-items:center; gap:7px;
+                padding:5px 9px 5px 10px; border-bottom:1px solid var(--line);
+                font-size:10.5px; color:var(--dim); letter-spacing:.3px;}
+  .logmini .lmh b{font-weight:600; color:var(--muted); position:relative;
+                  padding-left:11px;}
+  /* 小圆点：空闲灰、跑起来变绿并带一圈光 */
+  .logmini .lmh b::before{content:""; position:absolute; left:0; top:50%;
+                          margin-top:-2.5px; width:5px; height:5px;
+                          border-radius:50%; background:#4b5563;
+                          transition:background .2s, box-shadow .2s;}
+  body.busy .logmini .lmh b::before{background:var(--accent);
+                          box-shadow:0 0 0 3px rgba(51,201,141,.18);}
+  .logmini .lmh .sp{flex:1;}
+  .logmini .lmh button{padding:1px 7px; font-size:10px; border-radius:5px;
+                       background:transparent; border-color:var(--line);
+                       color:var(--dim);}
+  .logmini .lmh button:hover{color:var(--fg2); border-color:var(--line2);}
+  .logmini .lmb{flex:1; min-height:0; overflow-y:auto; padding:8px 10px 9px;
+                font:10.5px/1.65 "Consolas",monospace; color:#8e98a8;
+                white-space:pre-wrap; word-break:break-all;
+                scrollbar-gutter:stable;}
+  /* 空态那三条提示在框里居中，一大块黑底配顶部一小撮字会显得很空 */
+  .logmini .lmb.empty{display:flex; flex-direction:column; justify-content:center;}
+  .logmini .lmb .lk{color:#6ee3b0;}
+  .logmini .lmb .lw{color:var(--amber);}
+  .logmini .lmb .le{color:#ef8272;}
+  .logmini .lempty{padding:11px 9px; color:var(--dim);
+                   font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;
+                   font-size:11px; line-height:1.72; display:flex;
+                   flex-direction:column; gap:1px;}
+  .logmini .lempty b{color:var(--muted); font-size:10.5px; font-weight:600;
+                     letter-spacing:.4px; margin-bottom:3px;}
+
+  /* 控制台底部：进度 + 运行控制（贴着日志，不再单独一条） */
+  .lmf{flex:none; display:flex; flex-direction:column; gap:7px;
+       padding:8px 10px 9px; border-top:1px solid var(--line);
+       background:rgba(255,255,255,.012);}
+  /* 运行记录收起后，进度 / 状态 / 停止 / 按钮单独成一张小卡片，钉在左栏底部 */
+  .ctrl{flex:none; display:flex; flex-direction:column; gap:7px;
+        margin:12px 10px 0 0; padding:9px 10px 10px;
+        background:rgba(0,0,0,.26); border:1px solid var(--line);
+        border-radius:var(--r2);}
+  .ctrl #statustext{font-size:10.5px; color:var(--dim); letter-spacing:.3px;
+                    margin-left:2px;}
+  body.busy .ctrl #statustext{color:var(--accent);}
+  .barwrap{display:flex; align-items:center; gap:9px;}
+  .bar{flex:1; height:5px; background:rgba(255,255,255,.07); border-radius:999px;
+       overflow:hidden;}
+  .bar i{display:block; height:100%; width:0;
+         background:linear-gradient(90deg,#2bb07d,#48dc9f);
+         border-radius:999px; transition:width .2s;}
+  .pct{color:var(--muted); font-size:10.5px; min-width:32px; text-align:right;
+       font-family:"Consolas",monospace; font-variant-numeric:tabular-nums;}
+  .note{font-size:10.5px; color:var(--dim); min-height:0;
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .note:empty{display:none;}
+  .runrow{display:flex; align-items:center; gap:6px;}
+  .runrow .sp{flex:1;}
+  #statustext{font-size:10.5px; color:var(--muted); min-width:0;
+              display:flex; align-items:center; gap:6px;
+              white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  body.busy #statustext{color:#8ce9bf;}
+  /* 运行中：停止点亮成琥珀色，其余控件置灰 */
+  #stop.on{background:linear-gradient(180deg,#f5b353,#e09a2d); border-color:#f5b353;
+           color:#20180a; font-weight:600;}
+  #stop.on:hover{background:linear-gradient(180deg,#ffc069,#eaa63a);}
+  body.busy .paramrow input{opacity:.45; color:var(--dim);}
+  body.busy .paramrow .lab{color:#4c5462;}
+
+  /* ── 右侧数据面板 ────────────────────────────────────── */
+  section.data{
+    flex:1; min-width:0; min-height:0;
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--r3);
+    padding:8px 10px 10px; display:flex; flex-direction:column;
+    box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.28);
+  }
+  /* 顶部一行搞定：页签 / 查看·培育 / 提示。培育槽位就地展开，不再单独占一条 */
+  .datahead{flex:none;}
+  .subhead{display:flex; align-items:center; gap:10px; min-height:32px;
+           flex-wrap:wrap; row-gap:8px;}
+  nav.subtabs{display:flex; gap:2px; flex:none; padding:3px; align-items:center;
+    background:rgba(0,0,0,.28); border:1px solid var(--line); border-radius:var(--r2);}
+  nav.subtabs button{width:72px; height:24px; padding:0; line-height:1;
+    display:flex; align-items:center; justify-content:center; text-align:center;
+    background:transparent; border:none; border-radius:var(--r1); color:var(--dim);
+    font-size:11px;}
+  nav.subtabs button:hover{background:rgba(255,255,255,.05); color:var(--fg2);}
+  nav.subtabs button.on{background:rgba(51,201,141,.12); color:#8ce9bf;
+    font-weight:600;}
+  .subhead .sp{flex:1; min-width:0;}
+  #hint{font-size:11px; color:var(--dim); white-space:nowrap;
+        overflow:hidden; text-overflow:ellipsis;}
+  /* 任务失败横幅：脚本一退出就把原因摆在这儿，别让人对着空表格猜 */
+  .errbar{display:none; flex:none; align-items:flex-start; gap:9px;
+          margin:0 10px 8px 0; padding:8px 10px; font-size:11.5px; line-height:1.6;
+          border:1px solid #6d2b34; border-radius:var(--r2);
+          background:rgba(120,44,54,.20); color:#ffb9b9;}
+  .errbar.on{display:flex;}
+  .errbar b{flex:none; color:#ff8f8f;}
+  .errbar .etxt{flex:1; min-width:0; white-space:pre-wrap; word-break:break-all;}
+
+  /* 查看 / 培育：和右侧页签同排，宝可梦页才出现 */
+  .modes{display:none; align-items:center; gap:7px; flex-wrap:wrap;}
+  .modes.on{display:flex;}
+  .modebtn{padding:4px 11px; border:1px solid var(--line); border-radius:999px;
+           cursor:pointer; font-size:11px; color:var(--muted);
+           background:rgba(255,255,255,.03);
+           transition:background .12s, border-color .12s, color .12s;}
+  .modebtn:hover{color:var(--fg); border-color:var(--line2);}
+  .modebtn.on{border-color:rgba(51,201,141,.55); color:#8ce9bf;
+              background:rgba(51,201,141,.12); font-weight:600;}
+  .bslot{padding:4px 10px; border:1px dashed var(--line2); border-radius:999px;
+         font-size:11px; color:var(--dim); white-space:nowrap;
+         max-width:170px; overflow:hidden; text-overflow:ellipsis;}
+  .bslot.on{border-style:solid; border-color:rgba(51,201,141,.5);
+            color:var(--fg2); background:rgba(51,201,141,.06);}
+  .modes .tipm{font-size:11px; color:var(--dim); white-space:nowrap;
+               overflow:hidden; text-overflow:ellipsis; min-width:0;}
+
+  .tblwrap{flex:1; overflow:auto; min-height:0; border-radius:var(--r1);}
+  table{width:100%; table-layout:fixed; border-collapse:collapse; font-size:11.5px;}
+  thead th, tbody td{overflow:hidden; text-overflow:ellipsis;}
+  thead th{
+    text-align:left; font-weight:400; color:var(--dim); font-size:11px;
+    padding:6px 8px; border-bottom:1px solid var(--line2); position:sticky;
+    top:0; background:var(--panel); white-space:nowrap; z-index:2;
+    letter-spacing:.3px;
+  }
+  tbody td{padding:6px 8px; color:var(--fg2); white-space:nowrap;
+           font-variant-numeric:tabular-nums;}
+  tbody tr{border-bottom:1px solid rgba(255,255,255,.035);}
+  tbody tr:nth-child(even){background:rgba(255,255,255,.018);}
+  tbody tr.same{background:var(--same); box-shadow:inset 2px 0 0 rgba(242,170,60,.6);}
+  tbody tr:hover{background:rgba(255,255,255,.05);}
+  tbody tr.trying td{color:#93a3b8;}
+  tbody tr.trying td:first-child::before{content:"…"; color:var(--muted); margin-right:5px;}
+  tbody tr.got{background:rgba(51,201,141,.07);}
+  tbody tr.got td{color:#a8e6c9;}
+  tbody tr.got td:first-child::before{content:"✓"; color:var(--accent); font-weight:600; margin-right:5px;}
+  tbody tr.on{background:rgba(51,201,141,.13); box-shadow:inset 2px 0 0 var(--accent);}
+  td.num{font-family:"Consolas",monospace;}
+  td.star{color:var(--amber); text-align:center; font-size:12px;}
+  td.star.sq{color:var(--blue);}          /* ■ 方块闪和 ★ 普通闪区分开 */
+  td.slot{color:#6ee3b0; text-align:center;}
+  td.gnd{text-align:center; color:var(--dim);}
+  td.gnd.m{color:#7ea7ff;}                 /* ♂ 偏蓝、♀ 偏粉，扫一眼就分开 */
+  td.gnd.f{color:#ff9ec4;}
+  td.own{color:var(--accent); text-align:center; font-weight:600;}
+  td.ownx{color:#3f4754; text-align:center;}
+
+  .log{flex:1; overflow:auto; min-height:0; font:11.5px/1.7 "Consolas",monospace;
+       color:var(--fg2); white-space:pre-wrap; word-break:break-all; display:none;
+       padding:4px 2px;}
+  .log.on{display:block;}
+  .pokes{display:none; flex:1; overflow:auto; min-height:0; padding:2px 12px 8px 0;}
+  .pokes.on{display:block;}
+
+  /* ── 宝可梦卡片 ──────────────────────────────────────────────────
+     固定一行 3 张。窗口再宽也不加列 —— 卡宽到 300px 时血条不会拉成一条
+     长线，名字后面也不用再挤「选为父母」。窗口最小 1080 时每张 213px，
+     仍然放得下「Lv100 ▬▬ 290/290」。
+
+     卡内两行：
+       名字 ★ ●            (行尾性别胶囊)
+       Lv28 ▬▬▬▬ 78/78     (右下角浮道具图标)
+     血量条夹在等级和数字中间，正好把中间那块空白填掉。            */
+  .prow{display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+        gap:8px; margin:0;}
+  .pk{position:relative; display:grid; grid-template-columns:48px minmax(0,1fr);
+      column-gap:11px; align-items:center; min-width:0; height:68px;
+      padding:0 8px; border-radius:10px; overflow:hidden; font-size:12px;
+      background:var(--raise); border:1px solid var(--line);
+      transition:background .12s, border-color .12s, box-shadow .12s;}
+  .pk:hover{border-color:var(--line2); background:#1e232c;}
+  .pk.sh1{border-color:rgba(242,170,60,.30);
+    background:linear-gradient(100deg,rgba(242,170,60,.13),rgba(242,170,60,.03) 60%,transparent),var(--raise);}
+  .pk.sh2{border-color:rgba(90,169,255,.30);
+    background:linear-gradient(100deg,rgba(90,169,255,.13),rgba(90,169,255,.03) 60%,transparent),var(--raise);}
+  .pk.sh1:hover{background:linear-gradient(100deg,rgba(242,170,60,.19),rgba(242,170,60,.04) 60%,transparent),#1e232c;}
+  .pk.sh2:hover{background:linear-gradient(100deg,rgba(90,169,255,.19),rgba(90,169,255,.04) 60%,transparent),#1e232c;}
+
+  .pk .spr{position:relative; width:48px; height:48px;
+           display:flex; align-items:center; justify-content:center;}
+  .pk .spr::before{content:""; position:absolute; inset:-5px; border-radius:50%;
+                   opacity:0; transition:opacity .12s;}
+  .pk.sh1 .spr::before{opacity:1;
+    background:radial-gradient(circle,rgba(242,170,60,.30),transparent 70%);}
+  .pk.sh2 .spr::before{opacity:1;
+    background:radial-gradient(circle,rgba(90,169,255,.30),transparent 70%);}
+  /* Gen3 真机 64px 像素画 → 40px。像素画缩小要平滑，pixelated 会丢掉细边变成马赛克 */
+  .pk .spr>img{width:48px; height:48px; display:block; position:relative;
+               image-rendering:auto;
+               filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));}
+  .pk .pi{display:flex; flex-direction:column; justify-content:center;
+          gap:5px; min-width:0;}
+  .pk .line{display:flex; align-items:center; gap:4px; min-width:0;}
+  .pk .line.name{padding-right:0;}         /* 名字行右边缘 = 内容框右边缘 */
+  .pk .line.lvline{padding-right:24px;}    /* 让位右下角道具（图标 15 + 间距 9） */
+  .pk .nm{color:var(--fg); font-size:12px; font-weight:600; line-height:1.1;
+          min-width:0; flex:0 1 auto; white-space:nowrap;
+          overflow:hidden; text-overflow:ellipsis; letter-spacing:.2px;}
+  .pk .shmark{font-size:9.5px; line-height:1; flex:none;}
+  .pk .shmark.s1{color:var(--amber); text-shadow:0 0 6px rgba(242,170,60,.55);}  /* ★ 普通闪 */
+  .pk .shmark.s2{color:var(--blue);  text-shadow:0 0 6px rgba(90,169,255,.55);}  /* ■ 方块闪 */
+  .pk .vdot{width:5px; height:5px; border-radius:50%; flex:none;
+            background:var(--amber); box-shadow:0 0 0 2px rgba(242,170,60,.14);}
+  .pk .lv{color:#8f99a9; font-size:10.5px; line-height:1; flex:none;
+          font-variant-numeric:tabular-nums;}
+  /* 血量条：夹在等级和数字之间，占掉原来那块空白。
+     一行 3 张后卡片到 283px 宽，血条无上限会长成一条横线 —— 封顶 110px，
+     多出来的宽度让给右侧的血量数字（margin-left:auto 靠右对齐）。 */
+  .pk .hpbar{flex:1 1 12px; max-width:86px; height:3px; border-radius:2px;
+             background:rgba(255,255,255,.09); overflow:hidden;}
+  .pk .hpbar b{display:block; height:100%; border-radius:2px;
+               background:linear-gradient(90deg,#2fa472,#46d399);
+               transition:width .2s;}
+  .pk .hpbar.warn b{background:linear-gradient(90deg,#c98a25,#f2aa3c);}
+  .pk .hpbar.bad b{background:linear-gradient(90deg,#b64a38,#e2624f);}
+  .pk .hpn{color:#8791a1; font-size:10px; line-height:1; flex:none;
+           margin-left:auto; font-variant-numeric:tabular-nums;
+           font-family:"Consolas",monospace; letter-spacing:-.2px;}
+  /* 性别：挂在名字行最右（margin-left:auto），天然和名字同一条水平线；
+     right 由 .line.name 的 7px 内边距决定，和下面道具图标的 7px 对齐，
+     两个 15px 宽的小方块中心线重合。 */
+  .pk .gcap{margin-left:auto; flex:none; width:15px; height:14px;
+            display:flex; align-items:center; justify-content:center;
+            border-radius:4px; line-height:1; font-size:11px; font-weight:600;
+            background:rgba(255,255,255,.05);}
+  .pk .gcap.m{color:#83b9f7; background:rgba(90,169,255,.15);}
+  .pk .gcap.f{color:#f58fba; background:rgba(242,120,170,.15);}
+  .pk .gcap.n{color:var(--dim); background:rgba(255,255,255,.04);}
+  /* 携带道具：右下角，和性别符号同一条竖线（right 都取 8px，宽度都在 12~16） */
+  .pk img.iicon{position:absolute; right:8px; bottom:7px;
+                width:15px; height:15px; padding:1px; image-rendering:pixelated;
+                background:#2b3341; border-radius:4px;
+                box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);}
+  /* 培育模式的标签：占用等级行右侧，把血量数字让出去 */
+  .pk .tag{font-size:10.5px; color:var(--dim); flex:none; white-space:nowrap;
+           margin-left:auto;}
+  .pk .tag.act{color:var(--accent);}
+  .pk.breed img.iicon{display:none;}
+  .pk.breed .lvline{padding-right:8px;}
+  .pk.breed .hpbar{display:none;}
+
+  .sechead{display:flex; align-items:baseline; gap:8px;
+           margin:14px 0 9px; padding:6px 0 6px;
+           border-bottom:1px solid var(--line);}
+  .sechead:first-child{margin-top:0;}
+  /* 卡片列表里的分组标题吸顶（队伍 / PC / 盒 N），滚多远都知道自己在哪 */
+  .pokes .sechead{position:sticky; top:0; z-index:3; background:var(--panel);
+                  margin-left:0; margin-right:0;}
+  .sechead .t{font-size:12px; font-weight:600; color:var(--fg2); letter-spacing:.2px;}
+  .sechead .c{font-size:10.5px; color:var(--dim); font-variant-numeric:tabular-nums;}
+  .sechead .pips{display:flex; gap:6px; font-size:10px;
+                 color:var(--dim); font-variant-numeric:tabular-nums;}
+  .sechead .pips span{padding:1px 6px; border-radius:999px;
+                      background:rgba(255,255,255,.045);}
+  .sechead .pips b{font-weight:600;}
+  .sechead .pips .a{color:var(--amber);}
+  .sechead .pips .b{color:var(--blue);}
+
+  .pbox{margin:0 0 4px;}
+  .pempty{color:var(--muted); font-size:11.5px; padding:14px 4px;}
+
+  /* 培育模式的后代条 */
+  .babybox{display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+           padding:9px 14px; margin:2px 0 8px; background:rgba(51,201,141,.07);
+           border:1px solid rgba(51,201,141,.24); border-radius:var(--r2);
+           font-size:11.5px;}
+  /* 还没选满两只时只是提示，不该绿成「成功」的样子 */
+  .babybox.idle{background:rgba(255,255,255,.022); border-color:var(--line);
+                color:var(--muted);}
+  .babybox .big{font-size:15px; color:var(--fg); font-weight:600;}
+  .badge{padding:2px 9px; border-radius:999px; background:rgba(51,201,141,.14);
+         color:#8ce9bf; font-size:10.5px; font-weight:600;}
+  .pk.click{cursor:pointer;}
+  .pk.off{opacity:.46; cursor:not-allowed;}   /* 太暗会把「不兼容」三个字也吞掉 */
+  .pk.sel{border-color:rgba(51,201,141,.65); background:rgba(51,201,141,.10);
+          box-shadow:0 0 0 1px rgba(51,201,141,.35) inset;}
+  .tblwrap.off{display:none;}
+
+  /* 右侧底部工具条：截图缩略图 + 提示 */
+  .databar{flex:none; display:flex; align-items:center; gap:12px;
+           border-top:1px solid var(--line); margin-top:8px; padding-top:8px;}
+  .thumb{width:88px; height:58px; object-fit:contain; background:#080a0d;
+         border:1px solid var(--line2); border-radius:var(--r1);
+         image-rendering:pixelated; cursor:zoom-in; display:none;
+         transition:border-color .12s;}
+  .thumb:hover{border-color:rgba(255,255,255,.24);}
+  .thumb.on{display:block;}
+  .shotmeta{font-size:11px; color:var(--dim); min-width:0;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .shotmeta b{font-weight:400; color:var(--muted);
+              font-family:"Consolas",monospace;}
+  .databar .sp{flex:1;}
+  .tip{font-size:11px; color:var(--dim); white-space:nowrap;}
+
+  /* 截图放大 */
+  #lb{position:fixed; inset:0; z-index:60; display:none;
+      align-items:center; justify-content:center; cursor:zoom-out;
+      background:rgba(4,6,9,.86); backdrop-filter:blur(3px);}
+  #lb.on{display:flex;}
+  #lb img{max-width:92vw; max-height:86vh; image-rendering:pixelated;
+          border-radius:10px; box-shadow:0 20px 60px rgba(0,0,0,.75);}
+
+  /* ── 滚动条 ─────────────────────────────────────────────────────
+     左栏同时有两个滚动容器（步骤区 + 运行记录），以前两根 8px 深灰条一起
+     杵在那儿，像在界面里划了两道杠。现在：
+       · 轨道全透明，拇指用半透明白，平时只有一道极淡的影；
+       · 拇指靠右收，左边留 5px 空隙 —— 卡片文字不再顶着滑块，
+         槽宽从 6 涨到 10，正好是「内容 ↔ 滑块」的呼吸位；
+       · 鼠标进到这块区域才提亮 —— 不抢视线。
+     槽宽变了，nav.tabs / .logmini 的 margin-right 必须跟着 6 → 10，
+     三条（页签 / 步骤卡 / 运行记录）右边缘才还在同一条竖线上。 */
+  ::-webkit-scrollbar{width:10px; height:6px;}
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.13);
+    border-radius:999px; border:1px solid transparent; border-left-width:5px;
+    background-clip:padding-box;}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.30);
+    background-clip:padding-box;}
+  /* 鼠标进入滚动区域，拇指才浮上来（6px 的占位一直在，不会引起跳动） */
+  .hunt:hover::-webkit-scrollbar-thumb,
+  .lmb:hover::-webkit-scrollbar-thumb,
+  .pokes:hover::-webkit-scrollbar-thumb,
+  .log:hover::-webkit-scrollbar-thumb,
+  .tblwrap:hover::-webkit-scrollbar-thumb,
+  .lmf:hover::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);
+    background-clip:padding-box;}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="flabel">游戏文件</span>
+    <input type="text" id="rom" spellcheck="false" onchange="applyRom()"
+           title="选中或手填游戏文件，回车即按文件内容识别">
+    <button class="mini" onclick="browseRom()">浏览…</button>
+    <span class="romtag" id="romtag" title="按文件本身识别">未识别</span>
+    <span class="vsep"></span>
+    <div class="opt"><span>速度</span><select id="fps"></select><span>帧/秒</span></div>
+    <div class="opt"><span>窗口</span><select id="scale"></select><span>倍</span></div>
+    <div class="opt"><span>帧数</span><select id="showfps"><option>开</option><option>关</option></select></div>
+  </header>
+
+  <main>
+    <section class="ops">
+      <nav class="tabs" id="tabs"></nav>
+      <div class="hunt stepper" id="pages"></div>
+      <!-- 运行记录文本区：日志在右栏「日志」页签能看全，这里先整块收起（CSS 里 .logmini）。
+           进度 / 停止 / 按钮单独成一条钉在底部，任务跑起来也能停。 -->
+      <div class="logmini">
+        <div class="lmh">
+          <b>运行记录</b>
+          <span class="sp"></span>
+          <button onclick="switchSub(1)" title="在右栏看完整日志">展开</button>
+        </div>
+        <div class="lmb" id="logmini"></div>
+      </div>
+      <div class="ctrl">
+        <div class="barwrap">
+          <div class="bar"><i id="barfill"></i></div>
+          <span class="pct" id="pct">0%</span>
+        </div>
+        <div class="note" id="note"></div>
+        <div class="runrow">
+          <button id="stop" class="mini" onclick="stopTask()" disabled>停止</button>
+          <span id="statustext">空闲</span>
+          <span class="sp"></span>
+          <button class="mini ghost" data-lock onclick="runAction('play')">游戏窗口</button>
+          <button class="mini ghost" onclick="openLog()" title="打开 run.log（完整输出）">日志文件</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="data">
+      <div class="datahead">
+        <div class="subhead">
+          <nav class="subtabs">
+            <button id="tabPoints" class="on" onclick="switchSub(0)">闪光点</button>
+            <button id="tabLog" onclick="switchSub(1)">日志</button>
+            <button id="tabPokes" onclick="switchSub(2)">宝可梦</button>
+          </nav>
+          <div class="modes" id="modes"></div>
+          <span class="sp"></span>
+          <span id="hint">还没列过闪光点</span>
+        </div>
+      </div>
+      <div class="errbar" id="errbar">
+        <b>任务失败</b><span class="etxt" id="errtext"></span>
+      </div>
+      <div class="tblwrap" id="tblwrap">
+        <table>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="log" id="log"></div>
+      <div class="pokes" id="pokes"><div class="pempty">点这个页签会读一次队伍和 PC</div></div>
+      <div class="databar">
+        <img id="thumb" class="thumb" alt="" onclick="openShot()">
+        <span class="shotmeta">最近截图 <b id="shotname">还没有</b></span>
+        <span class="sp"></span>
+        <span class="tip" id="tip">双击一行 → 填入第 3 步</span>
+      </div>
+      <div class="gamebar">
+        <span class="glabel">当前游戏</span>
+        <select id="game" onchange="selectGame(this.value)"
+                title="换游戏不换页签；灰掉的页签表示这款游戏还没接入"></select>
+        <span class="gnote" id="gnote"></span>
+      </div>
+    </section>
+  </main>
+
+  <div id="lb" onclick="closeShot()"><img id="lbimg" alt=""></div>
+
+<script>
+/* 页签 = 场景（七种，顺序固定，来自后端 framework.registry.CANON）；
+   当前游戏 = 右下角下拉，只决定「这个场景跑哪个入口脚本」。
+   RAW 是后端快照，PAGES 是「以当前游戏视角」展开的一份，换游戏就重建。 */
+let RAW = {games: [], default_game: "gen3", scenes: []};
+let PAGES = [];
+
+let cur = 0, rows = [], sel = -1, running = false, subTab = 0;
+let curGame = "gen3";                // 当前游戏；页签不变，只换执行文件
+let ROMS = {};                        // 每款游戏上次用的文件（config.roms）
+let romInfo = null;                   // 最近一次按文件识别出来的结果
+let pending = false, lastZone = null, pollTimer = 0;            // pending=点了按钮但后端还没回
+let pokesWant = false, pokesOk = false;                         // 「宝可梦」页签这次读成功没有
+let recentOut = [];                 // 最近几行普通输出：任务失败时拿它当失败原因
+let lastPokes = null, breedMode = false, breedSel = [];        // 培育模式（纯前端，离线 .sav 数据）
+let breedHidden = 0;        // 培育模式里被藏起来的只数
+let breedWhy = "不能生蛋";   // 藏它们的原因：没选第一只=不能生蛋，选了=配不上
+const CHANCE = {                              // 与 wild_table 一致
+  land: [20,20,10,10,10,10,5,5,4,4,1,1],
+  rock: [60,30,5,4,1], water: [60,30,5,4,1], fish: [60,30,20,10,5,5,4,4,1,1],
+};
+
+function el(tag, cls, txt){ const n=document.createElement(tag); if(cls)n.className=cls;
+  if(txt!==undefined)n.textContent=txt; return n; }
+
+/* 把后端快照按「当前游戏」展开成 PAGES：没实现该场景的游戏 → ready=false，
+   页签留着位置但点不动（就地置灰），顺序永远不变。 */
+function rebuildPages(){
+  PAGES = RAW.scenes.map(sc=>{
+    const g = sc.per_game[curGame] || null;
+    return {
+      id: sc.id,
+      name: sc.name,
+      hint: (g && g.hint) || sc.hint || "",
+      note: (g && g.note) || "",
+      ready: !!g && g.ready !== false,
+      listFields: (g && g.listFields) || [],
+      getFields: (g && g.getFields) || [],
+      zone: sc.cols === "wild",
+    };
+  });
+}
+
+function fillGameSelect(){
+  const sel = document.getElementById("game");
+  sel.innerHTML = "";
+  (RAW.games || []).forEach(g=>{
+    const o = el("option", null, g.name);
+    o.value = g.id;
+    if(g.id === curGame) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+
+function gameNote(){
+  const g = (RAW.games || []).find(x=>x.id === curGame);
+  if(!g) return "";
+  const ok = PAGES.filter(p=>p.ready).length;
+  if(ok === PAGES.length && ok > 0) return "七种场景全部已接入";
+  const names = PAGES.filter(p=>p.ready).map(p=>p.name.replace(/^[①②③④⑤⑥⑦]\s*/, ""));
+  if(!ok) return "这款游戏还没接入任何场景";
+  return "已接入 " + ok + "/" + PAGES.length + "：" + names.join("、");
+}
+
+function gameName(){
+  const g = (RAW.games || []).find(x=>x.id === curGame);
+  return g ? g.name : curGame;
+}
+
+function buildTabs(){
+  const nav = document.getElementById("tabs");
+  nav.innerHTML = "";
+  PAGES.forEach((p,i)=>{
+    const b = el("button", i===cur?"on":"", p.name);
+    b.dataset.idx = i;
+    if(!p.ready){
+      // 场景位置留着，灰掉，点不动 —— 提示里写清为什么没接
+      b.classList.add("off");
+      b.disabled = true;
+      b.title = p.name + " —— " + gameName() + "：" + (p.note || "还没接入");
+    } else {
+      b.title = p.name;
+      b.onclick = ()=>selectPage(i);
+    }
+    nav.appendChild(b);
+  });
+}
+
+function selectGame(g, fromRom){
+  if(!g) return;
+  const gsel = document.getElementById("game");   // 注意别叫 sel：全局 sel 是选中的行号
+  if(gsel && gsel.value !== g) gsel.value = g;    // 下拉先跟过去，后面出错也不至于对不上
+  if(g === curGame){
+    document.getElementById("gnote").textContent = gameNote();
+    return;
+  }
+  const keepId = PAGES[cur] ? PAGES[cur].id : "";
+  curGame = g;
+  rebuildPages();
+  buildTabs(); buildPages();
+  document.getElementById("gnote").textContent = gameNote();
+  // 尽量留在同一个场景；这款游戏没接入它，就退到第一个能用的
+  let idx = PAGES.findIndex(p=>p.id === keepId && p.ready);
+  if(idx < 0) idx = PAGES.findIndex(p=>p.ready);
+  if(idx < 0) idx = 0;
+  cur = idx;
+  rows = []; sel = -1;
+  selectPage(idx);
+  renderRows(rows, true);
+  // 手动换游戏：把这款游戏上次用的文件放回顶部（自动识别过来的就不动）
+  // 没有记录过就清空 —— 顶部那枚标签必须跟「当前游戏」说的是同一件事
+  if(!fromRom) applyRom(ROMS[g] || "");
+}
+
+/* 按文件本身识别游戏 —— 顶部「游戏文件」不是摆设。
+   认出来就同步右下角「当前游戏」；认不出就退回手动选，别装作知道。 */
+async function applyRom(path){
+  const input = document.getElementById("rom");
+  if(path !== undefined) input.value = path || "";
+  const p = (path === undefined) ? (input.value || "") : (path || "");
+  let d = null;
+  try{ d = await pywebview.api.detect_rom(p); }catch(e){ d = null; }
+  romInfo = d;
+  paintRomTag(d);
+  if(!d || !d.ok || !d.gen) return;
+  ROMS[d.gen] = p;
+  // 认出来就切。supported=false 也切 —— 至少页面上的置灰是对的，
+  // 要不要提示「这作还没接」由 note 说，不能因此就不换游戏。
+  if(d.gen !== curGame) selectGame(d.gen, true);
+  else document.getElementById("gnote").textContent = gameNote();
+}
+
+function paintRomTag(d){
+  const t = document.getElementById("romtag");
+  if(!d || !d.ok){
+    t.textContent = "未识别";
+    t.className = "romtag warn";
+    t.title = (d && d.note) || "认不出这是哪一款，请在右下角手动选游戏";
+    return;
+  }
+  t.textContent = d.title + (d.code ? "  " + d.code : "");
+  t.className = "romtag" + (d.supported ? "" : " warn");
+  t.title = "按" + (d.via || "文件") + "识别" + (d.note ? " · " + d.note : "");
+}
+
+function selectPage(i){
+  if(PAGES[i] && PAGES[i].ready === false) return;   // 置灰的不让选
+  cur = i;
+  [...document.getElementById("tabs").children].forEach(b=>
+    b.classList.toggle("on", Number(b.dataset.idx) === i));
+  [...document.getElementById("pages").children].forEach(c=>
+    c.style.display = (Number(c.dataset.idx) === i) ? "" : "none");
+  syncFade();
+}
+
+/* 底部渐隐开关：还能往下滚就淡出底边，滚到底 / 内容不溢出就恢复。
+   左栏步骤区和右侧宝可梦列表共用。 */
+function syncFade(){
+  ["pages","pokes"].forEach(id=>{
+    const e = document.getElementById(id);
+    if(!e) return;
+    e.classList.toggle("fade-b", e.scrollHeight - e.clientHeight - e.scrollTop > 4);
+  });
+}
+
+function setBusy(on){
+  running = !!on;
+  document.body.classList.toggle("busy", running);
+  const stop = document.getElementById("stop");
+  stop.disabled = !running;
+  stop.classList.toggle("on", running);
+  document.querySelectorAll("#pages button[data-act], [data-lock]")
+          .forEach(b=>{ b.disabled = running; });
+  document.querySelectorAll("#pages input").forEach(i=>{ i.disabled = running; });
+  document.querySelectorAll("#pages label.chk").forEach(l=>{ l.classList.toggle("off", running); });
+}
+
+function fieldRow(pageId, defs){
+  const row = el("div","paramrow");
+  defs.forEach(([k,label,val,ph])=>{
+    const f = el("label","field");
+    f.appendChild(el("span","lab",label));
+    const inp = el("input"); inp.type="text"; inp.spellcheck=false;
+    inp.id = `f_${pageId}_${k}`;
+    inp.value = val || "";
+    if(ph) inp.placeholder = ph;
+    if(k==="adv") inp.className = "adv";
+    f.appendChild(inp); row.appendChild(f);
+  });
+  return row;
+}
+
+function actRow(pageId, action, text, primary){
+  const row = el("div","actrow");
+  const b = el("button", primary?"act primary":"act", text);
+  b.dataset.act = action;
+  b.onclick = ()=>{
+    if(action==="hunt"){
+      const adv = document.getElementById(`f_${pageId}_adv`);
+      // 已经列过闪光点就自动挑一个（选中行优先，否则第一行），
+      // 这样点「获取」不会再跑一遍列点。
+      if(!adv.value.trim() && rows.length){
+        const pick = rows[(sel >= 0 && sel < rows.length) ? sel : 0];
+        if(pick && pick.adv != null) adv.value = pick.adv;
+      }
+      if(!adv.value.trim() && !confirm("advance 是空的，也还没列过闪光点。先点「列闪光点」，再双击表格里的一行把它填进来；或者直接在上面手填一个 advance。")) return;
+    }
+    startTask(pageId, action);
+  };
+  row.appendChild(b);
+
+  const chk = el("label","chk");
+  const cb = el("input"); cb.type="checkbox";
+  cb.id = `close_${pageId}_${action}`;
+  // 「列闪光点」跑完就关模拟器（含蛋页），省得手动关；「获取」留着窗口复用
+  cb.checked = (action === "list");
+  chk.appendChild(cb); chk.appendChild(el("span",null,"跑完关模拟器"));
+  row.appendChild(chk);
+  return row;
+}
+
+function stepCard(n, title){
+  const step = el("div","step");
+  const mk = el("div","mk");
+  mk.appendChild(el("i",null,String(n)));
+  const bd = el("div","bd");
+  bd.appendChild(el("h3",null,title));
+  step.appendChild(mk); step.appendChild(bd);
+  return {step, bd};
+}
+
+function buildPages(){
+  const wrap = document.getElementById("pages");
+  wrap.innerHTML = "";                     // 换游戏要重建，先清空，否则会叠在一起
+  PAGES.forEach((p,i)=>{
+    const box = el("div","pg");
+    box.dataset.idx = i;
+    box.style.display = (i===cur)?"":"none";
+
+    // 第 1 步：只有说明；野生页多一块只读的「当前地图遇敌表」
+    const s1 = stepCard(1,"前提");
+    s1.bd.appendChild(el("p","hint",p.hint));
+    if(p.zone){
+      const z = el("div","zone"); z.id = `zone_${p.id}`;
+      z.style.display = "none";        // 读到地图之前整块不占位，别多一行文字
+      z.appendChild(el("div","zonehead"));
+      z.appendChild(el("div","chips"));
+      s1.bd.appendChild(z);
+    }
+    box.appendChild(s1.step);
+
+    // 第 2 步：参数一行 + 操作一行
+    const s2 = stepCard(2,"列闪光点");
+    s2.bd.appendChild(fieldRow(p.id, p.listFields));
+    s2.bd.appendChild(actRow(p.id,"list","列闪光点",false));
+    box.appendChild(s2.step);
+
+    // 第 3 步：advance 打头，其余参数跟后面
+    const s3 = stepCard(3,"获取闪光宝可梦");
+    s3.bd.appendChild(fieldRow(p.id, [["adv","advance","","留空=逐个打"]].concat(p.getFields)));
+    const ar3 = actRow(p.id,"hunt","获取",true);
+    if(p.id === "egg"){
+      const pb = el("button","mini","实测个体");
+      pb.dataset.act = "probe";
+      pb.title = "打一遍这个领取帧，从队伍里读出真实个体值并填进表格";
+      pb.onclick = ()=>probeEgg(p.id);
+      ar3.appendChild(pb);
+    }
+    s3.bd.appendChild(ar3);
+    box.appendChild(s3.step);
+
+    wrap.appendChild(box);
+  });
+}
+
+function probeEgg(pageId){
+  const f = document.getElementById(`f_${pageId}_adv`);
+  if(!f.value.trim() && rows.length){
+    const pick = rows[(sel >= 0 && sel < rows.length) ? sel : 0];
+    if(pick && pick.adv != null) f.value = pick.adv;
+  }
+  if(!f.value.trim()){
+    alert("先双击表格里的一行（或手填 advance），再点「实测个体」。");
+    return;
+  }
+  startTask(pageId, "probe");
+}
+
+async function browseRom(){
+  const r = await pywebview.api.browse_rom();
+  if(r && r.path) await applyRom(r.path);
+}
+
+function params(pageId){
+  const p = PAGES.find(x=>x.id===pageId), out = {};
+  [...p.listFields, ...p.getFields].forEach(([k])=>{
+    const n = document.getElementById(`f_${pageId}_${k}`);
+    out[k] = n ? (n.value||"").trim() : "";
+  });
+  const a = document.getElementById(`f_${pageId}_adv`);
+  out.adv = a ? (a.value||"").trim() : "";
+  return out;                     // close 由 startTask 按真实动作补
+}
+
+function cfg(){
+  return {
+    rom: document.getElementById("rom").value,
+    fps: document.getElementById("fps").value,
+    scale: document.getElementById("scale").value,
+    showfps: document.getElementById("showfps").value,
+  };
+}
+
+async function startTask(pageId, action){
+  if(running || pending) return;              // 连点兜底
+  const p = params(pageId);
+  const box = document.getElementById(`close_${pageId}_${action}`);
+  p.close = box ? !!box.checked : false;
+  clearLog();
+
+  if(action === "list"){                               // 重新列点：先清空旧结果
+    rows = []; sel = -1;
+    renderRows([]);
+    document.getElementById("hint").textContent = "正在扫描…";
+  }
+  if(action === "hunt" && p.adv) highlightAdv(p.adv);   // 只高亮，不动表格
+
+  pending = true; setBusy(true);              // 立刻置灰，不等下一次 poll
+  let r = {ok:false, err:"启动失败"};
+  try{ r = await pywebview.api.start(pageId, action, p, cfg(), curGame); }
+  catch(e){ r = {ok:false, err:String(e)}; }
+  pending = false;
+  if(!r || !r.ok){ setBusy(false); showErrText((r && r.err) || "启动失败"); }
+}
+
+async function runAction(action){
+  if(running || pending) return;
+  clearLog();
+  pending = true; setBusy(true);
+  let r = {ok:false, err:"启动失败"};
+  try{ r = await pywebview.api.start(null, action, {}, cfg(), curGame); }
+  catch(e){ r = {ok:false, err:String(e)}; }
+  pending = false;
+  if(!r || !r.ok){ setBusy(false); showErrText((r && r.err) || "启动失败"); }
+}
+
+async function stopTask(){ await pywebview.api.stop(); }
+
+async function openLog(){
+  const r = await pywebview.api.open_log();
+  if(r && r.ok === false) showErrText(r.err || "打不开日志文件");
+}
+
+function switchSub(i){
+  subTab = i;
+  ["tabPoints","tabLog","tabPokes"].forEach((id,k)=>
+    document.getElementById(id).classList.toggle("on", k===i));
+  document.getElementById("tblwrap").classList.toggle("off", i!==0);
+  document.getElementById("log").classList.toggle("on", i===1);
+  document.getElementById("pokes").classList.toggle("on", i===2);
+  document.getElementById("modes").classList.toggle("on", i===2);
+  document.getElementById("tip").textContent =
+    i===0 ? "双击一行 → 填入第 3 步" : (i===2 ? "切「培育」可配对看后代" : "");
+  // 闪光点页显示「还没列过闪光点」，宝可梦页显示 TID/SID，日志页不需要
+  document.getElementById("hint").style.display = i===1 ? "none" : "";
+  syncFade();
+  if(i!==2) return;
+
+  const box = document.getElementById("pokes");
+  if(running || pending){          // 别打断正在跑的任务，也别假装在读
+    box.innerHTML = '<div class="pempty">正在跑别的任务，结束后再点一次「宝可梦」刷新</div>';
+    return;
+  }
+  // 这款游戏没接「读宝可梦」就别发起任务 —— 点了白跑一次再报错更让人困惑
+  const act = (RAW.global && RAW.global[curGame]) ? RAW.global[curGame].pokes : null;
+  if(!act || act.ready === false){
+    box.innerHTML = '<div class="pempty">'
+      + (act && act.note ? act.note : "当前游戏还没接入「读宝可梦」") + '</div>';
+    return;
+  }
+  pokesWant = true; pokesOk = false;   // 读失败时好有个交代，别留空白
+  box.innerHTML = '<div class="pempty">正在读队伍和 PC…</div>';
+  runAction("pokes");
+}
+
+// 读失败时把原因摆到面板上，别只丢在日志里
+function pokesFailed(){
+  if(!pokesWant || pokesOk) return;
+  pokesWant = false;
+  document.getElementById("pokes").innerHTML =
+    '<div class="pempty">没读到队伍 / PC。检查游戏目录里的 .sav 是否存在且可读，' +
+    '再回来点一次这个页签；具体报错看「日志」页签的最后几行。</div>';
+}
+
+function openShot(){
+  const t = document.getElementById("thumb");
+  if(!t.classList.contains("on")) return;
+  document.getElementById("lbimg").src = t.src;
+  document.getElementById("lb").classList.add("on");
+}
+function closeShot(){ document.getElementById("lb").classList.remove("on"); }
+
+function pkCard(m){
+  const n = String(m.species).padStart(3,"0");
+  // shiny: 0 非闪 / 1 ★ 普通闪 / 2 ■ 方块闪 —— 两种闪用不同符号和颜色
+  const sh = m.shiny | 0;
+  const d = el("div", "pk" + (sh ? " sh" + sh : ""));
+  if(breedMode) d.classList.add("breed");
+
+  const spr = el("div","spr");
+  const img = el("img");
+  // assets/spr/ 是 Gen3 真机 64px 像素画（清晰）；缺图时退回 96px 官方立绘
+  img.src = `assets/spr/${n}${sh ? "s" : ""}.png`;
+  img.alt = m.name;
+  img.onerror = ()=>{
+    const fb = `assets/pokes/${n}${sh ? "s" : ""}.png`;
+    if(!img.dataset.fb){ img.dataset.fb = "1"; img.src = fb; }
+    else img.style.visibility = "hidden";
+  };
+  spr.appendChild(img);
+  d.appendChild(spr);
+
+  const pi = el("div","pi");
+  const l1 = el("div","line name");
+  l1.appendChild(el("div","nm", m.name));
+  if(sh){
+    const sm = el("span","shmark s" + sh, sh === 2 ? "■" : "★");
+    sm.title = sh === 2 ? "方块闪 ■（方形闪点）" : "普通闪 ★（星形闪点）";
+    l1.appendChild(sm);
+  }
+  const vd = el("div","vdot");
+  // 没病毒就不画：以前每张卡都挂一个灰圈，纯噪音
+  if(m.has_virus){
+    vd.title = m.virus || "宝可病毒";
+    l1.appendChild(vd);
+  }
+  pi.appendChild(l1);
+
+  const l2 = el("div","line lvline");
+  l2.appendChild(el("span","lv", `Lv${m.level}`));
+  // 血量条在等级和数字之间 —— 以前那条贴底的 2px 细线像是「多画了一道」
+  const ratio = m.maxhp ? Math.max(0, Math.min(1, m.hp / m.maxhp)) : 0;
+  const hb = el("i","hpbar" + (ratio <= .2 ? " bad" : (ratio <= .5 ? " warn" : "")));
+  const fill = el("b");
+  fill.style.width = (ratio * 100).toFixed(1) + "%";
+  hb.appendChild(fill);
+  l2.appendChild(hb);
+  l2.appendChild(el("span","hpn", `${m.hp}/${m.maxhp}`));
+  let tag = null;
+  if(breedMode){
+    tag = el("span","tag","");
+    l2.appendChild(tag);
+  }
+  pi.appendChild(l2);
+  d.appendChild(pi);
+
+  // 性别符号：挂在名字行最右（margin-left:auto），和名字同一条水平线，
+  // 右边缘 7px 与下方道具图标一致 —— 两个 15px 方块中心线重合
+  const gk = m.gender === 0 ? "m" : (m.gender === 1 ? "f" : "n");
+  const gcap = el("span","gcap " + gk, ["♂","♀","—"][m.gender] || "—");
+  gcap.title = ["公","母","无性别"][m.gender] || "?";
+  l1.appendChild(gcap);
+
+  if(m.item_icon){                     // 携带道具：卡片右下角，不压精灵
+    const ii = el("img","iicon");
+    ii.src = m.item_icon;
+    ii.title = m.item || "道具";
+    ii.onerror = ()=>{ ii.remove(); };
+    d.appendChild(ii);
+  }
+
+  d.title = `#${n} PID ${m.pid} ${m.nature} Lv${m.level} HP ${m.hp}/${m.maxhp}`
+          + ` 个体 ${m.ivs.join("/")}`
+          + ` · ${m.item || "无道具"} · ${m.virus || "—"}`
+          + (sh ? ` · ${sh === 2 ? "方块闪 ■" : "普通闪 ★"}` : "");
+  if(breedMode){
+    const picked = breedSel.indexOf(m) >= 0;
+    const other  = (breedSel.length >= 1 && !picked) ? breedSel[0] : null;
+    const sc     = other ? compatPk(other, m) : null;
+    const off    = sc === 0;
+    d.classList.add(off ? "off" : "click");
+    if(picked) d.classList.add("sel");
+    if(off){
+      d.title = "不能生蛋：蛋群无交集 / 性别相同 / 未发现蛋组";
+      tag.textContent = "不兼容";
+    }else{
+      tag.classList.add("act");
+      tag.textContent = picked ? "✓ 已选" : (sc ? `相性 ${sc}%` : "选为父母");
+      d.onclick = ()=>{
+        const k = breedSel.indexOf(m);
+        if(k >= 0) breedSel.splice(k,1);
+        else if(breedSel.length < 2) breedSel.push(m);
+        else breedSel[1] = m;      // 选满后再点 = 换第二只，方便比较不同配对
+        renderPokes(lastPokes, true);
+      };
+    }
+  }
+  return d;
+}
+
+// 能不能生蛋：只有「未发现」蛋组（15，传说 / 幼体 / 化石一类）是硬性不能繁殖。
+// 全公、无性别这些还能跟百变怪配，所以不在这里隐藏。
+// 读不到蛋群（空数组）时按能生蛋处理 —— 宁可多显示，别把信息藏了。
+function canBreed(m){
+  const g = (m.egg_groups || []).filter(x=>x);
+  return !g.includes(15);
+}
+
+function compatPk(a,b){
+  const A=(a.egg_groups||[]).filter(x=>x), B=(b.egg_groups||[]).filter(x=>x);
+  if(A.includes(15) || B.includes(15)) return 0;
+  const da=A.includes(13), db=B.includes(13);
+  if(da && db) return 0;
+  if(da || db) return 20;
+  if(a.gender === b.gender || a.gender === 2 || b.gender === 2) return 0;
+  if(!A.some(x=>B.includes(x))) return 0;
+  return a.species === b.species ? 50 : 20;
+}
+
+function breedBar(mount){
+  mount.innerHTML = "";
+  const b1 = el("span","modebtn" + (breedMode ? "" : " on"),"查看");
+  const b2 = el("span","modebtn" + (breedMode ? " on" : ""),"培育");
+  b1.onclick = ()=>{ breedMode=false; breedSel=[]; renderPokes(lastPokes,true); };
+  b2.onclick = ()=>{ breedMode=true;  breedSel=[]; renderPokes(lastPokes,true); };
+  mount.appendChild(b1); mount.appendChild(b2);
+  if(breedMode){
+    [0,1].forEach(i=>{
+      const m = breedSel[i];
+      const slot = el("span","bslot" + (m ? " on" : ""),
+        m ? `${i+1} · ${m.name} ${["♂","♀","—"][m.gender]||""}` : `选第 ${i+1} 只`);
+      mount.appendChild(slot);
+    });
+    const clr = el("span","modebtn","清空");
+    clr.onclick = ()=>{ breedSel=[]; renderPokes(lastPokes,true); };
+    mount.appendChild(clr);
+  }else{
+    mount.appendChild(el("span","tipm","切到「培育」可从队伍 / PC 选两只，直接看相性和后代"));
+  }
+}
+
+function breedResult(){
+  const w = el("div","babybox" + (breedSel.length < 2 ? " idle" : ""));
+  if(breedSel.length < 2){
+    w.appendChild(el("span","muted",
+      "选满两只后显示后代"
+      + (breedHidden ? ` · 已隐藏 ${breedHidden} 只${breedWhy}的`
+                     : " · 配不上的会直接隐藏")));
+    return w;
+  }
+  const [a,b] = breedSel;
+  const sc = compatPk(a,b);
+  const da=(a.egg_groups||[]).includes(13), db=(b.egg_groups||[]).includes(13);
+  const base = da ? b : (db ? a : (a.gender === 1 ? a : b));
+  const why  = (da||db) ? "随百变怪的另一方" : "随母方";
+  w.appendChild(el("span","muted","后代"));
+  w.appendChild(el("span","big",`#${String(base.baby).padStart(3,"0")} ${base.baby_name}`));
+  w.appendChild(el("span","badge",`相性 ${sc}%`));
+  w.appendChild(el("span","muted",
+    `${why}${base.baby !== base.species ? " · 退回基础形态" : ""}`));
+  w.appendChild(el("span","muted","· 请到四岛培育屋手动放入这两只"));
+  return w;
+}
+
+function sechead(title, meta, marks){
+  const h = el("div","sechead");
+  h.appendChild(el("span","t",title));
+  if(meta) h.appendChild(el("span","c",meta));
+  if(marks && marks.length){
+    const p = el("span","pips");
+    marks.forEach(([cls,txt])=>{
+      const b = el("span",cls,txt); p.appendChild(b);
+    });
+    h.appendChild(p);
+  }
+  return h;
+}
+
+function renderPokes(d, keepSel){
+  if(!d) return;
+  lastPokes = d;
+  if(!keepSel) breedSel = [];
+  const box = document.getElementById("pokes");
+  box.innerHTML = "";
+  // 培育模式只留「配得上的」，其余直接不渲染（置灰一整屏太吵）：
+  //   还没选第一只 → 藏掉本身不能生蛋的（未发现蛋组）
+  //   选了第一只   → 连相性 0 的一起藏，只剩能跟它配的
+  const first = breedSel[0] || null;
+  const ok = m => canBreed(m) && (!first || m === first || compatPk(first, m) > 0);
+  const pick = arr => breedMode ? arr.filter(ok) : arr;
+  const partyRaw = d.party || [];
+  const boxes    = (d.pc && d.pc.boxes) || [];
+  const hiddenIn = arr => arr.length - pick(arr).length;
+  breedHidden = breedMode
+    ? hiddenIn(partyRaw) + boxes.reduce((a,b)=>a + hiddenIn(b.mons || []), 0) : 0;
+  breedWhy = first ? "配不上" : "不能生蛋";
+  // 查看 / 培育 与「后代」结果都在面板顶部，不跟着卡片列表滚走
+  const modes = document.getElementById("modes");
+  breedBar(modes);
+  modes.classList.toggle("on", subTab === 2);
+  if(breedMode) box.appendChild(breedResult());
+  const party = pick(partyRaw);
+  // TID/SID 挪到面板右上角（原来挂在「队伍」标题后面，中间隔一整个屏幕）
+  const hint = document.getElementById("hint");
+  hint.textContent = `TID/SID ${d.tid}/${d.sid}`;
+  hint.title = "训练家 ID / 里 ID —— 闪光的判定要用这两个";
+  const partyHide = breedMode ? partyRaw.length - party.length : 0;
+  box.appendChild(sechead("队伍", `${party.length} 只`
+    + (partyHide ? ` · 已隐藏 ${partyHide}` : "")));
+  const row = el("div","prow party");
+  if(!party.length){
+    row.appendChild(el("div","pempty",
+      breedMode ? (first ? "队伍里没有能和它配对的宝可梦" : "队伍里没有能生蛋的宝可梦")
+                : "队伍是空的（先在游戏里读档）"));
+  }
+  party.forEach(m=>row.appendChild(pkCard(m)));
+  box.appendChild(row);
+
+  const pc = d.pc;
+  if(!pc) { syncFade(); return; }
+  const rawTotal = pc.boxes.reduce((a,b)=>a + (b.mons || []).length, 0);
+  const total = pc.boxes.reduce((a,b)=>a + pick(b.mons || []).length, 0);
+  const sh1 = pc.boxes.reduce((a,b)=>a + pick(b.mons || []).filter(m=>m.shiny===1).length, 0);
+  const sh2 = pc.boxes.reduce((a,b)=>a + pick(b.mons || []).filter(m=>m.shiny===2).length, 0);
+  const pcHide = rawTotal - total;
+  box.appendChild(sechead("PC", `共 ${total} 只`
+    + (breedMode && pcHide ? ` · 已隐藏 ${pcHide}` : ""),
+    [["a",`★ ${sh1}`],["b",`■ ${sh2}`]]));
+  if(breedMode && !total && rawTotal)
+    box.appendChild(el("div","pempty",
+      first ? "PC 里没有能和它配对的宝可梦" : "PC 里没有能生蛋的宝可梦"));
+  pc.boxes.forEach(b=>{
+    const mons = pick(b.mons || []);
+    if(!mons.length) return;              // 整盒都被藏了就整盒不显示
+    const wrap = el("div","pbox");
+    wrap.appendChild(sechead(`盒 ${b.index + 1}`, `${mons.length} 只`
+      + (b.index === pc.current ? " · 当前" : "")));
+    const r = el("div","prow");
+    mons.forEach(m=>r.appendChild(pkCard(m)));
+    wrap.appendChild(r);
+    box.appendChild(wrap);
+  });
+  syncFade();
+}
+
+// 卡片列数不再用 JS 算：.prow 是 auto-fill + minmax(172px,1fr)，
+// 容器多宽就排几张，窗口缩放时浏览器自己重排。
+// 以前那套按卡宽切 full/mid/min 血量的补丁也一并删了 —— 现在卡够宽，
+// 「Lv28 78/78」永远放得下。
+
+function setProgress(pct, note){
+  document.getElementById("barfill").style.width = Math.max(0,Math.min(100,pct)) + "%";
+  document.getElementById("pct").textContent = Math.round(pct) + "%";
+  if(note) document.getElementById("note").textContent = note;
+}
+
+function clearLog(){
+  document.getElementById("log").textContent = "";
+  logEmpty();
+  hideErr();
+  recentOut = [];
+}
+
+/* 任务失败横幅：脚本一退出就把原因摆出来 */
+function showErr(code){
+  const lines = recentOut.filter(s=>s.trim());
+  const bad = lines.slice().reverse().find(s=>
+    /错误|失败|连不上|无法|不存在|Error|Traceback|Exception|not found|rejected/i.test(s));
+  const msg = (bad || lines[lines.length-1] || "").trim();
+  showErrText((code && code !== 1 ? "退出码 " + code + "。" : "") +
+    (msg || "脚本没有任何输出 —— 点右下角「日志文件」看完整记录"));
+}
+/* 直接给一句话（启动失败、任务没起来这种）—— 和上面一样走横幅，不弹窗打断人 */
+function showErrText(text){
+  document.getElementById("errtext").textContent = text || "启动失败";
+  document.getElementById("errbar").classList.add("on");
+  if(!rows.length) document.getElementById("hint").textContent = "上次任务失败，原因见上";
+}
+function hideErr(){ document.getElementById("errbar").classList.remove("on"); }
+function logEmpty(){
+  document.getElementById("logmini").classList.add("empty");
+  document.getElementById("logmini").innerHTML =
+    '<div class="lempty">'
+    + '<b>开始之前</b>'
+    + '<span>① 游戏停在触发点，按 Shift+F1 存即时存档</span>'
+    + '<span>② 填好搜索范围，点「列闪光点」</span>'
+    + '<span>③ 双击表格里的一行，回第 3 步点「获取」</span>'
+
+    + '</div>';
+}
+
+// 左栏那块「运行记录」是右栏日志的镜像：滚到哪都跟着，不用来回切页签
+function appendLog(line){
+  const box = document.getElementById("log");
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+  box.textContent += line + "\n";
+  if(atBottom) box.scrollTop = box.scrollHeight;
+
+  const m = document.getElementById("logmini");
+  m.classList.remove("empty");
+  const d = document.createElement("div");
+  d.textContent = line;
+  if(/错误|失败|error|traceback/i.test(line)) d.className = "le";
+  else if(/✓|闪光|命中|完成|读到/i.test(line)) d.className = "lk";
+  else if(/警告|warn|跳过|没|空/i.test(line)) d.className = "lw";
+  const keep = m.scrollTop + m.clientHeight >= m.scrollHeight - 20;
+  m.appendChild(d);
+  while(m.childElementCount > 300) m.removeChild(m.firstChild);
+  if(keep) m.scrollTop = m.scrollHeight;
+}
+
+const COL_W = {adv:96, slot:48, species:150, pid:104, ivs:172, nature:70,
+                gender:52, shiny:60, owned:66};
+const COLS_WILD = [["adv","advance"],["slot","槽"],["species","物种"],["pid","PID"],
+                   ["ivs","个体"],["nature","性格"],["gender","性别"],
+                   ["shiny","闪光"],["owned","已拥有"]];
+const COLS_COMMON = [["adv","advance"],["pid","PID"],["ivs","个体"],
+                     ["nature","性格"],["gender","性别"],
+                     ["shiny","闪光"],["owned","已拥有"]];
+
+function renderRows(list, keepTab){
+  rows = list;
+  const wild = list.some(r=>r.slot !== null && r.slot !== undefined);
+  const cols = wild ? COLS_WILD : COLS_COMMON;
+  const head = document.getElementById("thead");
+  head.innerHTML = "";
+  // 列宽按比例给百分比：窗口变窄时一起缩，不会顶出横向滚动条
+  const total = cols.reduce((a,[k])=>a + (COL_W[k] || 80), 0);
+  cols.forEach(([k,label])=>{
+    const th = el("th",null,label);
+    th.style.width = (((COL_W[k] || 80) / total) * 100).toFixed(3) + "%";
+    if(k==="slot"||k==="shiny"||k==="owned"||k==="gender") th.style.textAlign = "center";
+    if(k==="gender") th.title = "♂ 公 · ♀ 母 · — 无性别";
+    if(k==="shiny") th.title = "★ 普通闪 · ■ 方块闪";
+    if(k==="owned") th.title = "队伍 / PC 里有同图鉴编号的闪光 → ✓";
+    head.appendChild(th);
+  });
+
+  const counts = {};
+  list.forEach(r=>{ if(typeof r.slot === "number") counts[r.slot]=(counts[r.slot]||0)+1; });
+
+  const body = document.getElementById("tbody");
+  body.innerHTML = "";
+  list.forEach((r,i)=>{
+    const tr = el("tr");
+    if(typeof r.slot === "number" && counts[r.slot] > 1) tr.classList.add("same");
+    if(r.got) tr.classList.add("got");
+    else if(r.trying) tr.classList.add("trying");
+    cols.forEach(([k])=>{
+      let v = "";
+      if(k==="adv") v = r.adv;
+      else if(k==="slot") v = (typeof r.slot==="number") ? String(r.slot) : "";
+      else if(k==="species") v = r.species
+        ? String(r.species).padStart(3,"0")+" "+(r.species_name||"")+(r.level?" Lv"+r.level:"")
+        : "—";
+      else if(k==="pid") v = r.pid;
+      else if(k==="ivs") v = (r.ivs||[]).map(n=>String(n).padStart(2,"0")).join("/");
+      else if(k==="nature") v = r.nature;
+      else if(k==="gender") v = r.gender===0 ? "♂" : (r.gender===1 ? "♀" : "—");
+      else if(k==="shiny") v = r.shiny===1 ? "★" : (r.shiny===2 ? "■" : "☆");
+      else if(k==="owned") v = r.owned ? "✓" : "×";
+      const td = el("td", "", v);
+      if(k==="adv"||k==="pid"||k==="ivs") td.className = "num";
+      if(k==="shiny") td.className = "star" + (r.shiny===2 ? " sq" : "");
+      if(k==="slot") td.className = "slot";
+      if(k==="gender") td.className = "gnd" + (r.gender===0 ? " m" : (r.gender===1 ? " f" : ""));
+      if(k==="owned"){
+        td.className = r.owned ? "own" : "ownx";
+        td.title = r.owned ? "队伍 / PC 里已经有这种闪光" : "队伍 / PC 里还没有这种闪光";
+      }
+      tr.appendChild(td);
+    });
+    tr.onclick = ()=>{
+      sel = i;
+      [...body.children].forEach((x,k)=>x.classList.toggle("on",k===i));
+    };
+    tr.ondblclick = ()=>{
+      const id = PAGES[cur].id;
+      document.getElementById(`f_${id}_adv`).value = r.adv;
+      sel = i;
+      [...body.children].forEach((x,k)=>x.classList.toggle("on",k===i));
+    };
+    body.appendChild(tr);
+  });
+
+  document.getElementById("hint").textContent =
+    list.length
+      ? `共 ${list.length} 个闪光点` + (wild ? " · 同槽值 = 同物种" : "") + " · ✓ 已有 · × 没有"
+      : "还没列过闪光点";
+  if(list.length && !keepTab) switchSub(0);   // 打点时别把正在看日志的人弹走
+}
+
+function appendPoint(row){
+  // 同一个 advance 不重复加（@@POINTS 补发时会再次出现）
+  if(rows.some(r=>r.adv===row.adv)) return;
+  rows.push(row);
+  renderRows(rows, true);        // keepTab：别把正在看日志的人弹走
+}
+
+function markGot(row){
+  const adv = String(row.adv);
+  let idx = rows.findIndex(r=>String(r.adv) === adv);
+  if(idx < 0){
+    rows.push(row);              // 不在列表里（手填的 advance）→ 追加上去
+  } else {
+    Object.assign(rows[idx], row);
+    if(row.got) delete rows[idx].trying;         // 命中后去掉「打点中」
+    else if(row.trying) delete rows[idx].got;    // 刚开始打，别误标成已获取
+  }
+  renderRows(rows, true);        // keepTab：不强制切换到「闪光点」
+  idx = rows.findIndex(r=>String(r.adv) === adv);
+  sel = idx;
+  [...document.querySelectorAll("#tbody tr")].forEach((tr,i)=>
+    tr.classList.toggle("on", i === idx));
+}
+
+function highlightAdv(adv){
+  const idx = rows.findIndex(r=>String(r.adv) === String(adv));
+  sel = idx;
+  [...document.querySelectorAll("#tbody tr")].forEach((tr,i)=>
+    tr.classList.toggle("on", i === idx));
+}
+
+const TERRAIN_LABEL = {land:"陆地", rock:"碎岩", water:"水面", fish:"钓鱼"};
+
+function renderZone(z){
+  lastZone = z;
+  document.querySelectorAll('[id^="zone_"]').forEach(b=>renderZoneInto(b, z));
+}
+
+function renderZoneInto(box, z){
+  const mons = (z && z.mons) || [];
+  const hasMap = !!(z && z.map);
+  box.style.display = hasMap ? "" : "none";     // 没读到地图就不占位
+  if(!hasMap) return;
+
+  const head = box.querySelector(".zonehead"); head.innerHTML = "";
+  head.appendChild(el("span","zmap",`地图 ${z.map[0]}.${z.map[1]}`));
+  const tname = TERRAIN_LABEL[z.terrain] || "陆地";
+  head.appendChild(el("span","chip rate",`${tname} ${z.rate}%`));
+
+  const chips = box.querySelector(".chips"); chips.innerHTML = "";
+  if(!mons.length){
+    chips.appendChild(el("span","zhint",
+      `这张地图没有${tname}遇敌数据`));
+    return;
+  }
+  mons.forEach(([sp,lo,hi,name],i)=>{
+    const c = el("span","chip");
+    c.appendChild(el("b",null,String(i+1)));
+    c.appendChild(el("span",null,name || String(sp).padStart(3,"0")));
+    c.appendChild(el("i",null, lo===hi ? `Lv${lo}` : `Lv${lo}-${hi}`));
+    const ch = (CHANCE[z.terrain] || CHANCE.land)[i];
+    c.title = `槽 ${i+1} · 概率 ${ch ?? "?"}% · #${String(sp).padStart(3,"0")}`;
+    chips.appendChild(c);
+  });
+}
+
+let lastShot = "";
+async function poll(){
+  if(!window.pywebview) return;
+  try{
+    const r = await pywebview.api.poll();
+    (r.lines||[]).forEach(raw=>{
+      if(raw.startsWith("@@P ")){
+        const body = raw.slice(4); const i = body.indexOf("|");
+        const pct = parseFloat(i>=0 ? body.slice(0,i) : body);
+        const note = i>=0 ? body.slice(i+1) : "";
+        if(!isNaN(pct)) setProgress(pct, note);
+        return;
+      }
+      if(raw.startsWith("@@POINT ")){          // 增量：扫到一个就进表
+        try{ appendPoint(JSON.parse(raw.slice(8))); }catch(e){}
+        return;
+      }
+      if(raw.startsWith("@@POINTS ")){         // 整表：扫描结束后的权威数据
+        try{
+          const list = JSON.parse(raw.slice(9));
+          const prev = new Map(rows.map(r=>[r.adv, r]));
+          list.forEach(r=>{
+            const o = prev.get(r.adv);
+            if(o){ if(o.got) r.got = true; if(o.trying) r.trying = true; }
+          });
+          renderRows(list);
+        }catch(e){}
+        return;
+      }
+      if(raw.startsWith("@@POKES ")){
+        try{ renderPokes(JSON.parse(raw.slice(8))); pokesOk = true; }catch(e){}
+        return;
+      }
+      if(raw.startsWith("@@GOT ")){
+        try{ markGot(JSON.parse(raw.slice(6))); }catch(e){}
+        return;
+      }
+      if(raw.startsWith("@@ZONE ")){
+        try{ renderZone(JSON.parse(raw.slice(7))); }catch(e){}
+        return;
+      }
+      if(raw.startsWith("@@HIT ")) return;
+      if(raw.startsWith("[结束")){
+        pokesFailed();                     // 进程退了还没数据 = 读失败
+        const m = raw.match(/退出码\s*(-?\d+)/);
+        if(m && Number(m[1]) !== 0) showErr(Number(m[1]));
+      }
+      if(!raw.startsWith("@@")){           // 普通输出留几行，失败时当原因
+        recentOut.push(raw);
+        if(recentOut.length > 12) recentOut.shift();
+      }
+      appendLog(raw);
+    });
+    const nowRun = !!r.running;
+    document.getElementById("statustext").textContent = r.status || (nowRun?"运行中…":"空闲");
+    if(!pending && nowRun !== running) setBusy(nowRun);   // pending 期间不抢跑，防闪回
+    if(r.shot && r.shot !== lastShot){
+      lastShot = r.shot;
+      const t = document.getElementById("thumb");
+      t.src = r.shot;
+      t.classList.add("on");
+      document.getElementById("shotname").textContent = r.shot_name || "";
+    }
+  }catch(e){}
+}
+
+async function boot(){
+  const c = await pywebview.api.config();
+  try{ RAW = await pywebview.api.scenes(); }
+  catch(e){ RAW = {games: [], default_game: "gen3", scenes: []}; }
+  curGame = RAW.default_game || "gen3";
+  ROMS = Object.assign({}, c.roms || {});
+  rebuildPages();
+  fillGameSelect();
+  document.getElementById("gnote").textContent = gameNote();
+  document.getElementById("rom").value = c.rom || "";
+  const fps = document.getElementById("fps");
+  ["60","120","180","240","300","480","600"].forEach(v=>{
+    const o = el("option",null,v); if(v===String(c.fps)) o.selected = true; fps.appendChild(o);
+  });
+  const sc = document.getElementById("scale");
+  ["1","2","3","4","5"].forEach(v=>{
+    const o = el("option",null,v); if(v===String(c.scale)) o.selected = true; sc.appendChild(o);
+  });
+  document.getElementById("showfps").value = c.showfps || "开";
+  buildTabs(); buildPages(); switchSub(0);
+  await applyRom(c.rom || "");        // 按文件定游戏（可能触发一次重建）
+  const homePage = PAGES.findIndex(p=>p.id==="wild" && p.ready);  // 火红这局停在野生遇敌
+  if(homePage >= 0) selectPage(homePage);
+  ["pages","pokes"].forEach(id=>{
+    const e = document.getElementById(id);
+    if(e) e.addEventListener("scroll", syncFade, {passive:true});
+  });
+  window.addEventListener("resize", syncFade);
+  syncFade();
+  logEmpty();
+  pollTimer = setInterval(poll, 120);
+}
+
+logEmpty();                       // 这里是页面最后，DOM 已就绪
+document.addEventListener("keydown", e=>{ if(e.key === "Escape") closeShot(); });
+window.addEventListener("pywebviewready", boot);
+</script>
+</body>
+</html>

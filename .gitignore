@@ -1,0 +1,48 @@
+# ── 运行时状态：不提交 ────────────────────────────────────────
+var/
+
+# mGBA 的隔离副本（首次运行自动从 emulators/mgba 拷出来）
+emulators/mgba_run/
+
+# ── Python ────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# ── 测试与调试产物 ────────────────────────────────────────────
+.pytest_cache/
+tests/**/__pycache__/
+*.log
+
+# ── 编辑器 / 系统 ─────────────────────────────────────────────
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# ── 大体积 ROM：Gen6 的 .3ds 有 2GB，超过 GitHub 单文件 100MB 上限 ──
+# 其余世代的 .gba/.nds 可以提交；.3ds/.cci/.cia 一律本地保存。
+roms/**/*.3ds
+roms/**/*.cci
+roms/**/*.cia
+roms/**/*.z3ds
+
+# 存档会随每次游玩变化，只保留 roms/FireRed 里那份验收用存档
+roms/**/*.dsv
+roms/**/*.srm
+roms/**/*.sgm
+roms/**/*.ss2
+roms/**/*.ss3
+roms/**/*.ss4
+roms/**/*.ss5
+roms/**/*.ss6
+roms/**/*.ss7
+roms/**/*.ss8
+roms/**/*.ss9
+
+# 截图自测的临时 html（tools/shot.py 会自己删，保险起见再忽略一遍）
+src/shinyrng/web/_shot_*.html

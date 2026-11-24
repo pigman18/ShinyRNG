@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shinyrng"
+version = "0.1.0"
+description = "乱数抓闪 / ShinyRNG — 算出第几步出闪，自动落到那一步抓到"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "pigman" }]
+keywords = ["pokemon", "rng", "shiny", "gba", "3ds", "mgba", "azahar", "frameadvance"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+  "Operating System :: Microsoft :: Windows",
+  "Topic :: Games/Entertainment",
+]
+dependencies = [
+  "pywebview>=5.0",
+  "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+shinyrng = "shinyrng.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+shinyrng = [
+  "web/index.html",
+  "web/assets/spr/*.png",
+  "web/assets/pokes/*.png",
+  "web/assets/itemicons/*.png",
+  "emu/mgba/*.lua",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
