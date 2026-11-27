@@ -55,12 +55,9 @@ ANCHOR_BACK = 8      # 容忍的负偏移（帧）：再往回就是锚点建错
 
 # ---------------------------------------------------------------- 小工具
 
-def _progress(pct, note=""):
-    """给面板推进度条。收 0~100 的百分数（gen3 那边收 0~1，注意别混）。
-
-    面板只认 "@@P 65.0|说明" 这一种行；命令行下 protocol 会自己吞掉，不污染输出。
-    """
-    proto.emit_progress(max(0.0, min(100.0, float(pct))), note)
+# 进度条、秒数、人话：engine.session 两代共用（Gen3 那边还有 _bar/_fmt_sec/_wait_note）。
+# xy 的口径是 0~100 的百分数，所以用 progress_pct。
+from ...engine.session import progress_pct as _progress  # noqa: E402
 
 
 def _row_of(r):

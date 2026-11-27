@@ -62,7 +62,6 @@ from ...protocol import (
     emit_point as _proto_point,
     emit_points as _proto_points,
     emit_pokes as _proto_pokes,
-    emit_progress as _proto_progress,
     emit_zone as _proto_zone,
     ui_mode,
 )
@@ -203,30 +202,19 @@ def list_frames(initial: int, tid: int, sid: int, adv0: int,
     return hits
 
 
-def _supports_block() -> bool:
-    try:
-        "█░".encode(sys.stdout.encoding or "utf-8")
-        return True
-    except Exception:
-        return False
-
-
-FULL, EMPTY = ("█", "░") if _supports_block() else ("#", "-")
-FORCE_PROGRESS = os.environ.get("RNG_PROGRESS") == "1"
-BAR_W = 24
-
-
-def _bar(frac: float) -> str:
-    n = int(max(0.0, min(1.0, frac)) * BAR_W)
-    return FULL * n + EMPTY * (BAR_W - n)
-
-
-
-
-def _fmt_sec(sec: float) -> str:
-    """把秒数写成 1:42 / 45s。"""
-    sec = int(max(0.0, sec) + 0.5)
-    return f"{sec // 60}:{sec % 60:02d}" if sec >= 60 else f"{sec}s"
+# 进度条 / 秒数 / 人话：实现在 engine.session（两代共用）。
+# 这里留旧名字当薄壳，免得把三十多个调用点全改一遍。
+from ...engine.session import (      # noqa: E402
+    BAR_W,
+    EMPTY,
+    FORCE_PROGRESS,
+    FULL,
+    bar as _bar,
+    fmt_sec as _fmt_sec,
+    supports_block as _supports_block,
+    wait_note as _wait_note,
+    progress as _session_progress,
+)
 
 
 OWNED_SPECIES: set[int] | None = None   # 队伍 + PC 里出现过的「闪光」图鉴编号；None = 还没读过
@@ -373,19 +361,7 @@ def _progress(frac: float, note: str = "") -> None:
     面板会把这行从日志里摘掉，只用来推进度条和右侧那行说明。
     备注里要带**具体数字**和**预计剩余时间**，不然用户不知道还要等多久。
     """
-    pct = max(0.0, min(1.0, frac)) * 100
-    _proto_progress(pct, note)
-
-
-def _wait_note(done: int, total: int, elapsed: float, what: str = "等待") -> str:
-    """「等待 28717 步 · 已走 8234（29%）· 剩 1:42」这种。"""
-    total = max(1, total)
-    done = max(0, min(total, done))
-    pct = done * 100 // total
-    eta = ""
-    if done > 30 and elapsed > 0.6:          # 太早估不准，白跳数字
-        eta = f" · 剩 {_fmt_sec(elapsed * (total - done) / done)}"
-    return f"{what} {total} 步 · 已走 {done}（{pct}%）{eta}"
+    _session_progress(frac, note)
 
 
 def press_abs(client: Client, initial: int, tid: int, sid: int,
