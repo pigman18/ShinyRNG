@@ -57,6 +57,8 @@ ANCHOR_BACK = 8      # 容忍的负偏移（帧）：再往回就是锚点建错
 
 # 进度条、秒数、人话：engine.session 两代共用（Gen3 那边还有 _bar/_fmt_sec/_wait_note）。
 # xy 的口径是 0~100 的百分数，所以用 progress_pct。
+from ...engine import locate
+from ...engine.locate import resolve_anchor
 from ...engine.plan import scan_chunks
 from ...engine.report import Reporter  # noqa: E402
 from ...engine.session import progress_pct as _progress  # noqa: E402
@@ -324,20 +326,18 @@ def cmd_list(args):
         # MT 下标本身会抖 ±20 步，拿「这次读到的瞬间」当新锚点就是漂移源头。
         # 现在只有两种情况下才换锚点：没有锚点，或者完全对不上（换了存档/游戏）。
         a = anchor.load()
-        off = bridge.locate_offset(a["state"], live) if a is not None else None
-        if a is not None and off is not None and abs(off) <= 200000:
-            base, cur = a["state"], off
+        base, cur, action, off = resolve_anchor(
+            anchor=a, live=live,
+            reanchor=getattr(args, "reanchor", False))
+        if action == locate.REUSE:
             tid, sid = a["tid"], a["sid"]
             print("锚点      沿用（帧号与上一次列点一致；当前 %d 帧）" % cur)
-        elif getattr(args, "reanchor", False) or a is None or off is None:
-            base, cur = live, 0
+        elif action == locate.NEW:
             anchor.save(base, tid, sid, kind.key)
-            print("锚点      新建（帧号从 0 起）" if a is None
-                  else "锚点      重建（和旧锚点对不上，多半换了存档）")
+            print("锚点      新建（帧号从 0 起）")
         else:
-            raise SystemExit(
-                "对不上锚点（差 %d 帧）。为了不让闪光点乱变，脚本不会偷偷重建。\n"
-                "    确认还是同一份即时存档后，加 --reanchor 明确重建。" % off)
+            anchor.save(base, tid, sid, kind.key)
+            print("锚点      重建（和旧锚点对不上，多半换了存档）")
         _progress(18, "测推进速度")
         rng_rate, _w, _r = bridge.rate(emu, 0.8)
 

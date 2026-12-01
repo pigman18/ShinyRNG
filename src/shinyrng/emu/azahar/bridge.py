@@ -159,32 +159,9 @@ class Tracker:
         return None
 
 
-def locate_offset(ref, live, span=50000):
-    """把 live 定位成「相对参考状态 ref 的帧偏移」，可以是负数。
-
-    这是整个 Gen6 定位的基石：载入同一份即时存档后，RNG 一定落在同一条
-    序列上（存档里存着 RNG 状态），所以 ref 和 live 必然同源，差别只在
-    「谁在前」。读状态的时刻会抖 ±十几帧，靠时间戳根本对不准，但靠状态
-    本身比对是精确整数帧。
-
-      · 先假设 live 在后：从 ref 往后找 live，得正偏移；
-      · 找不到再假设 live 在前：从 live 往后找 ref，得负偏移。
-
-    两个方向都找不到才算断链（换过存档 / 跑太远）。
-    """
-    if ref.same(live):
-        return 0
-    cur = ref.clone()
-    for n in range(1, span + 1):
-        cur.next_uint()
-        if cur.same(live):
-            return n
-    cur = live.clone()
-    for n in range(1, span + 1):
-        cur.next_uint()
-        if cur.same(ref):
-            return -n
-    return None
+# locate_offset 的本体搬到了 engine.locate（两代共用），这里转发一下，
+# 老调用点 bridge.locate_offset(...) 照旧可用。
+from ...engine.locate import locate_offset  # noqa: E402,F401
 
 
 def advance(state, n):
