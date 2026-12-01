@@ -57,6 +57,7 @@ ANCHOR_BACK = 8      # 容忍的负偏移（帧）：再往回就是锚点建错
 
 # 进度条、秒数、人话：engine.session 两代共用（Gen3 那边还有 _bar/_fmt_sec/_wait_note）。
 # xy 的口径是 0~100 的百分数，所以用 progress_pct。
+from ...engine.plan import scan_chunks
 from ...engine.report import Reporter  # noqa: E402
 from ...engine.session import progress_pct as _progress  # noqa: E402
 
@@ -93,10 +94,13 @@ def _scan_points(kind, base, frames, start, tsv_, trv_, opts, limit,
     fstep：游戏的 RNG 每画面帧固定走 `STEP` 步，奇数帧游戏永远取不到，
     实时扫描必须按 STEP 跳（见 search._walk 的说明）。
     """
-    rows, done = [], 0
-    chunk = max(1000, frames // 60)
-    while done < frames:
-        n = min(chunk, frames - done)
+    def each(n, done):
+        """这一块里会出闪的那些 Result。
+
+        奇偶帧过滤和显示用帧号偏移在这里做完 —— 这两件都是「这一代怎么数帧」
+        的知识，骨架不该知道。
+        """
+        out = []
         part = kind.shinies(base, n, tsv_, trv_, opts,
                             start_frame=start + done, step=fstep)
         for r in part:
@@ -104,17 +108,19 @@ def _scan_points(kind, base, frames, start, tsv_, trv_, opts, limit,
                 continue          # 游戏取不到的帧，别列出来害人
             if offset:
                 r.frame += offset      # 显示用的帧号口径（锚点保留旧编号）
-            if limit and len(rows) >= limit:
-                break                      # 和 gen3 一样：够了就不扫了
-            rows.append(r)
-            _REPORTER.point(_row_of(r))   # 命中即入表，别攒到最后
-        done += n
-        _progress(lo + (hi - lo) * done / max(1, frames),
+            out.append(r)
+        return out
+
+    def on_row(r):
+        _REPORTER.point(_row_of(r))   # 命中即入表，别攒到最后
+
+    def on_progress(done, total):
+        _progress(lo + (hi - lo) * done / max(1, total),
                   "扫描闪光点 已看 %d / %d 帧（到第 %d 帧）"
-                  % (done, frames, start + done))
-        if limit and len(rows) >= limit:
-            break
-    return rows
+                  % (done, total, start + done))
+
+    return scan_chunks(frames, each, on_row=on_row, on_progress=on_progress,
+                       limit=limit, chunk_size=max(1000, frames // 60))
 
 def parse_seed(text):
     """离线种子：一个 32bit 十六进制数（MT19937 的 seed）。"""

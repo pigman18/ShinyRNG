@@ -57,6 +57,7 @@ from ...emu.mgba.launch import (
     same_bytes as _same_bytes,
     save_counter as _save_counter,
 )
+from ...engine.plan import scan_chunks
 from ...engine.report import Reporter
 from ...protocol import ui_mode
 from . import breeding, items, pokes, savefile, species as species_mod, wild_table
@@ -169,18 +170,23 @@ def list_frames(initial: int, tid: int, sid: int, adv0: int,
     adv 是「生成 PID 的 advance」，与 PokeFinder 的 advance 完全同口径；
     真正按下 A 的位置是 adv - k。
     """
-    hits = []
-    rows = []
     print(f"  {'advance':<9s}{'距当前':<8s}{'PID':<10s}  "
           f"个体(HP/攻/防/特攻/特防/速)   性格   闪光")
     span = max(1, max_steps)
-    step_report = max(1, span // 60)
-    for i, adv in enumerate(range(adv0 + k + 1, adv0 + k + max_steps)):
-        if i % step_report == 0:
-            _progress(i / span, f"扫描闪光点 已看 {i} / {span} 步")
-        sp = method1(initial, adv, tid, sid)
-        if not sp["shiny"]:
-            continue
+    hits: list = []
+    rows: list = []
+
+    def each(n, start):
+        """这一块里会出闪的那些 (adv, sp)，以及要打印的行。"""
+        out = []
+        for adv in range(adv0 + k + 1 + start, adv0 + k + 1 + start + n):
+            sp = method1(initial, adv, tid, sid)
+            if sp["shiny"]:
+                out.append((adv, sp))
+        return out
+
+    def on_row(item):
+        adv, sp = item
         hits.append((adv, sp["pid"]))
         row = _row_of(adv - k, sp)            # 表格里显示「按下 A 的 advance」
         rows.append(row)
@@ -189,8 +195,13 @@ def list_frames(initial: int, tid: int, sid: int, adv0: int,
         print(f"  {adv:<9d}{adv - k - adv0:<8d}{sp['pid']:08X}  "
               f"{iv[0]:2d}/{iv[1]:2d}/{iv[2]:2d}/{iv[3]:2d}/{iv[4]:2d}/{iv[5]:2d}   "
               f"{NATURES[sp['nature']]:<5s}  {SHINY[sp['shiny']]}")
-        if limit and len(hits) >= limit:
-            break
+
+    def on_progress(done, total):
+        _progress(done / total, f"扫描闪光点 已看 {done} / {total} 步")
+
+    scan_chunks(max_steps, each, on_row=on_row, on_progress=on_progress,
+                limit=limit)
+
     _progress(1.0)
     _emit_points(rows)
     return hits
@@ -1515,19 +1526,27 @@ def list_wild(initial: int, tid: int, sid: int, adv0: int,
     seen_pid = set(skip_pids)   # 同一个 PID 可能在多个判定起点都被掷出来，只留第一个
     print(f"  {'判定advance':<12s}{'PID':<10s}  "
           f"个体(HP/攻/防/特攻/特防/速)   性格   闪光   槽  物种")
-    span = max(1, max_steps)
-    report = max(1, span // 60)
-    for i, adv in enumerate(range(adv0 + 1, adv0 + 1 + max_steps)):
-        if i % report == 0:
-            _progress(i / span, f"扫描闪光点 已看 {i} / {span} 步")
-        sp = wild_state(initial, adv, tid, sid, zone, terrain)
-        if not sp or not sp["shiny"]:
-            continue
-        if want_species and sp.get("species") != want_species:
-            continue                      # 填了物种编号就只留这一只
-        if sp["pid"] in seen_pid:
-            continue
-        seen_pid.add(sp["pid"])
+    def each(n, start):
+        """这一块里会出闪的 (adv, sp)。
+
+        过滤（物种 / 重复 PID）在这里做完，骨架只管累计。
+        ★ 重复 PID 的去重必须跨块生效，所以 seen_pid 在外层闭包里。
+        """
+        out = []
+        for adv in range(adv0 + 1 + start, adv0 + 1 + start + n):
+            sp = wild_state(initial, adv, tid, sid, zone, terrain)
+            if not sp or not sp["shiny"]:
+                continue
+            if want_species and sp.get("species") != want_species:
+                continue                  # 填了物种编号就只留这一只
+            if sp["pid"] in seen_pid:
+                continue
+            seen_pid.add(sp["pid"])
+            out.append((adv, sp))
+        return out
+
+    def on_row(item):
+        adv, sp = item
         hits.append((adv, sp))
         _emit_point(_row_of(adv, sp))      # 边扫边入表
         iv = sp["ivs"]
@@ -1537,8 +1556,13 @@ def list_wild(initial: int, tid: int, sid: int, adv0: int,
               f"{iv[0]:2d}/{iv[1]:2d}/{iv[2]:2d}/{iv[3]:2d}/{iv[4]:2d}/{iv[5]:2d}   "
               f"{NATURES[sp['nature']]:<5s}  {SHINY[sp['shiny']]}   "
               f"{sp.get('slot', 0):2d}  {who}")
-        if limit and len(hits) >= limit:
-            break
+
+    def on_progress(done, total):
+        _progress(done / total, f"扫描闪光点 已看 {done} / {total} 步")
+
+    scan_chunks(max_steps, each, on_row=on_row, on_progress=on_progress,
+                limit=limit)
+
     _progress(1.0)
     return hits
 
