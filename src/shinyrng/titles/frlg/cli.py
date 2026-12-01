@@ -57,6 +57,7 @@ from ...emu.mgba.launch import (
     same_bytes as _same_bytes,
     save_counter as _save_counter,
 )
+from ...engine.offset import Recomputer
 from ...engine.plan import scan_chunks
 from ...engine.report import Reporter
 from ...protocol import ui_mode
@@ -636,10 +637,18 @@ def _retarget(client: Client, initial: int, tid: int, sid: int,
     """从即时存档重来，用闭环把 PID 打到 target_adv。返回 (pid, adv) 或 (None, None)。
 
     按键时机按 RNG 步数控制（1:1 换成 advance），所以差额直接补给 steps 即可。
+
+    ★ 收敛算法与 Gen6 共用（engine.offset.Recomputer）：每轮按**实测量出的偏移
+      重算** steps，而不是 `steps += 误差`。累加会把轮询延迟和按键抖动一起叠进去，
+      在两个值之间来回震荡。
     """
     _, _, base = _attempt(client, initial, tid, sid, state, 0, hold, mask=mask)
     if base is None:
         return None, None
+
+    # 这里「命令点」就是 steps，「实测点」是 adv，两者都在同一套 advance 口径上，
+    # 所以 delta = adv - (base + steps) 就是纯物理偏移。
+    rc = Recomputer(lead=0)
     steps = max(0, target_adv - base)
     for _ in range(4):
         pid, _, adv = _attempt(client, initial, tid, sid, state, steps, hold, mask=mask)
@@ -648,7 +657,8 @@ def _retarget(client: Client, initial: int, tid: int, sid: int,
             continue
         if adv == target_adv:
             return pid, adv
-        steps += target_adv - adv
+        steps = max(0, int(rc.learn(target=target_adv,
+                                    measured=adv, commanded=base + steps)))
         if steps < 0:
             break
     return None, None

@@ -58,6 +58,7 @@ ANCHOR_BACK = 8      # 容忍的负偏移（帧）：再往回就是锚点建错
 # 进度条、秒数、人话：engine.session 两代共用（Gen3 那边还有 _bar/_fmt_sec/_wait_note）。
 # xy 的口径是 0~100 的百分数，所以用 progress_pct。
 from ...engine import locate
+from ...engine.offset import Recomputer
 from ...engine.locate import resolve_anchor
 from ...engine.plan import scan_chunks
 from ...engine.report import Reporter  # noqa: E402
@@ -585,7 +586,9 @@ def cmd_hunt(args):
     target = args.adv - off if args.adv is not None else None
     def T(t):
         return t + off
-    tried_leads = {lead}          # 已经试过的按键提前量（见下面的回补逻辑）
+    # 按键偏移的重算器：一轮量出偏移 → 下一轮按实测值重算，绝不累加误差。
+    # 算法本体在 engine.offset，两代共用（Gen3 的 _retarget 是同一个式子）。
+    rc = Recomputer(lead)
 
     for attempt in range(1, tries + 1):
         # ---- 1. 现场定位：一律对齐到同一份锚点，绝不重写它 ----
@@ -724,20 +727,11 @@ def cmd_hunt(args):
             print("\n  帧号对了但不闪 —— 检查 --tid/--sid 和闪光判定参数。")
             return 1
 
-        # 把下一个按键点放到「目标 − 实测偏移」上。
-        # 已经试过的值就顺延到邻近的 ±1…±4：主机侧那次 UDP 按下到底落在哪一帧
-        # 本身就有 ±1 帧的抖动，把窗口扫一遍总有一发能踩准。
-        want = max(0, delta)
-        if want in tried_leads:
-            for d in (1, -1, 2, -2, 3, -3, 4, -4):
-                if want + d >= 0 and (want + d) not in tried_leads:
-                    want += d
-                    break
-        tried_leads.add(want)
-        moved = "偏移重算" if abs(want - delta) < 1e-9 else "窗口顺延 %+d" % (want - delta)
+        # 把下一个按键点放到「目标 − 实测偏移」上；试过的值顺延到邻近的 ±1…±4。
+        # 这一段是两代共用的精度算法，实现在 engine.offset.Recomputer。
+        lead = rc.learn(target=target, measured=found.frame, commanded=wait_at)
         print("  → 下一轮按键点 %d 帧（lead %d → %d，%s），重来"
-              % (T(target - want), lead, want, moved))
-        lead = want
+              % (T(target - lead), lead, lead, rc.moved))
         save_calib({**load_calib(),
                     kind.key: {"lead": lead, "keys": ",".join(keys),
                                "hold": hold}})
