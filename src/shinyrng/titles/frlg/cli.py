@@ -57,14 +57,8 @@ from ...emu.mgba.launch import (
     same_bytes as _same_bytes,
     save_counter as _save_counter,
 )
-from ...protocol import (
-    emit_got as _proto_got,
-    emit_point as _proto_point,
-    emit_points as _proto_points,
-    emit_pokes as _proto_pokes,
-    emit_zone as _proto_zone,
-    ui_mode,
-)
+from ...engine.report import Reporter
+from ...protocol import ui_mode
 from . import breeding, items, pokes, savefile, species as species_mod, wild_table
 from .species import SPECIES_NAMES, species_name  # noqa: F401  表格与 --species 都要用
 
@@ -217,46 +211,32 @@ from ...engine.session import (      # noqa: E402
 )
 
 
-OWNED_SPECIES: set[int] | None = None   # 队伍 + PC 里出现过的「闪光」图鉴编号；None = 还没读过
+def _read_all_mons(client, tid: int, sid: int) -> list:
+    """读队伍 + PC 里的全部宝可梦（「已拥有」列的数据源）。
+
+    这是「火红怎么读内存」的知识，所以留在本作；读几次、读挂了怎么办
+    由 engine.report.Reporter 统一管。
+    """
+    mons = list(pokes.read_party(client, tid, sid))
+    pc = pokes.read_pc(client, tid, sid, None)
+    for box in (pc or {}).get("boxes", []):
+        mons.extend(box["mons"])
+    return mons
+
+
+# 协议行的发出与「已拥有」快照：实现在 engine.report（两代共用）。
+# 这里留旧名字当薄壳，免得把三十个调用点全改一遍。
+_REPORTER = Reporter(read_mons=_read_all_mons, name_of=species_name)
 
 
 def bind_owned(client, tid: int, sid: int) -> None:
-    """读一次队伍 / PC，记下「已经有的闪光」的图鉴编号 —— 表格「已拥有」列靠它。
-
-    判定只有一条：**图鉴编号一样、而且是闪** 就算有（不区分个体）。
-    普通的同种个体不算 —— 那不算「已拥有这只闪光」。
-
-    ★ 只读一次（每个进程一份快照）：列点时要对比上千个候选，不可能每行都去读内存。
-      读不到就当空集合处理，绝不能因为这一列把整轮扫描搞挂。
-    """
-    global OWNED_SPECIES
-    if OWNED_SPECIES is not None:
-        return
-    seen: set[int] = set()
-
-    def take(mons) -> None:
-        for m in mons:
-            if m.get("shiny"):
-                seen.add(int(m["species"]))
-
-    try:
-        take(pokes.read_party(client, tid, sid))
-        pc = pokes.read_pc(client, tid, sid, None)
-        for box in (pc or {}).get("boxes", []):
-            take(box["mons"])
-    except Exception as e:                  # noqa: BLE001
-        print(f"  [i] 读不到队伍/PC（{e.__class__.__name__}），「已拥有」列留空")
-        OWNED_SPECIES = set()
-        return
-    OWNED_SPECIES = seen
-    print(f"  已有 {len(seen)} 种闪光（队伍 + PC），表格「已拥有」列据此标记")
+    """读一次队伍 / PC，记下已有的闪光图鉴编号（每个进程只读一次）。"""
+    _REPORTER.bind_owned(client, tid, sid)
 
 
 def _owned_flag(species: int) -> bool | None:
     """同图鉴编号的闪光在队伍 / PC 里出现过就算有；还没读内存返回 None。"""
-    if OWNED_SPECIES is None:
-        return None
-    return bool(species) and species in OWNED_SPECIES
+    return _REPORTER.owned_flag(species)
 
 
 def _row_of(adv: int, sp: dict, species: int = 0) -> dict:
@@ -296,26 +276,26 @@ def _row_of(adv: int, sp: dict, species: int = 0) -> dict:
 
 def _emit_points(rows: list) -> None:
     """整张闪光点表发给面板。"""
-    _proto_points(rows)
+    _REPORTER.points(rows)
 
 
 def _emit_point(row: dict) -> None:
     """每扫到一个闪光点就立刻发给面板（增量一行）。"""
-    _proto_point(row)
+    _REPORTER.point(row)
 
 
 def _emit_pokes(payload: dict) -> None:
     """把队伍 / PC 的解析结果发给面板。"""
-    _proto_pokes(payload)
+    _REPORTER.pokes(payload)
 
 
 def _emit_zone(place, zone, terrain: str = "land") -> None:
     """当前地图的遇敌表（面板第 1 步那 12 个槽）。
 
-    name_of 传 species_name：三代有 386 项中文表，四代以后没有，
-    所以名字由各世代自己提供，protocol 不维护物种表。
+    物种中文名由本作的 species_name 提供（三代有 386 项表，别的代没有），
+    所以名字走 Reporter 构造时注入的 name_of，protocol 不维护物种表。
     """
-    _proto_zone(place, zone, terrain, name_of=species_name)
+    _REPORTER.zone(place, zone, terrain)
 
 
 def _emit_got(adv: int, sp: dict, pid: int | None = None,
@@ -324,8 +304,8 @@ def _emit_got(adv: int, sp: dict, pid: int | None = None,
     row = _row_of(adv, sp, species)
     if pid is not None:
         row["pid"] = f"{pid:08X}"
-    _proto_got(adv, got=None if trying else True,
-               trying=True if trying else None, row=row)
+    _REPORTER.got(adv, got=None if trying else True,
+                  trying=True if trying else None, row=row)
 
 
 def _slot_species(slot) -> int:

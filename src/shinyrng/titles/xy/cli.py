@@ -57,7 +57,12 @@ ANCHOR_BACK = 8      # 容忍的负偏移（帧）：再往回就是锚点建错
 
 # 进度条、秒数、人话：engine.session 两代共用（Gen3 那边还有 _bar/_fmt_sec/_wait_note）。
 # xy 的口径是 0~100 的百分数，所以用 progress_pct。
+from ...engine.report import Reporter  # noqa: E402
 from ...engine.session import progress_pct as _progress  # noqa: E402
+
+# 协议行统一从 Reporter 发。X/Y 目前不显示「已拥有」列（species 一直是 None），
+# 所以不注入 read_mons。
+_REPORTER = Reporter()
 
 
 def _row_of(r):
@@ -102,7 +107,7 @@ def _scan_points(kind, base, frames, start, tsv_, trv_, opts, limit,
             if limit and len(rows) >= limit:
                 break                      # 和 gen3 一样：够了就不扫了
             rows.append(r)
-            proto.emit_point(_row_of(r))   # 命中即入表，别攒到最后
+            _REPORTER.point(_row_of(r))   # 命中即入表，别攒到最后
         done += n
         _progress(lo + (hi - lo) * done / max(1, frames),
                   "扫描闪光点 已看 %d / %d 帧（到第 %d 帧）"
@@ -363,7 +368,7 @@ def cmd_list(args):
     print("  共 %d 条（扫 %d 帧用了 %.2fs）" % (len(rows), args.frames, dt))
 
     # 面板要的那一份（字段名与 gen3 完全一致，面板不用改）
-    proto.emit_points([_row_of(r) for r in rows[: args.limit]])
+    _REPORTER.points([_row_of(r) for r in rows[: args.limit]])
 
     first = rows[0].frame
     print("  抓第一个：python -m shinyrng.titles.xy hunt %s %d" % (kind.key, first))
@@ -644,7 +649,7 @@ def cmd_hunt(args):
         before = pokes.read_at(emu, args.addr)
         before_key = (before["ec"], before["pid"]) if before else None
 
-        proto.emit_got(T(target), trying=True)
+        _REPORTER.got(T(target), trying=True)
 
         # ---- 4. 等到那一帧再按键 ----
         ok, press_frame = _wait_and_press(emu, live, cur, wait_at, args.timeout,
@@ -679,7 +684,7 @@ def cmd_hunt(args):
               % (got["ot_name"], got["tid"], got["sid"],
                  pokes.psv_of(got["pid"]), tsv_))
         print("  判定       %s" % ("★ 闪光" if shiny else "普通"))
-        proto.emit_got(T(target), got=bool(shiny))
+        _REPORTER.got(T(target), got=bool(shiny))
 
         # ---- 6. 反查 EC：它到底是第几帧出的 ----
         found = search.locate(base, max(0, press_frame - 60), args.window,
